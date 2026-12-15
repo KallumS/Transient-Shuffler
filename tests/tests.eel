@@ -213,7 +213,7 @@ out_db = 0;
 thru_on = 1; ui_stop += 1; sec_block(); spl0 = 0.25; spl1 = -0.25; sec_sample();
 check(spl0 == 0.25 && spl1 == -0.25, "Stop silences; input passes through");
 thru_on = 0;
-v0 = next_v; loop(NV, start_voice(0, 1, 0););
+v0 = next_v; loop(N_VOICES, start_voice(0, 1, 0););
 check(next_v == v0, "voices are reused in turn");
 
 // ---- Printing -----------------------------------------------------------------------
@@ -435,6 +435,17 @@ function peak_mid(src) ( region_peak(s_L[src], s_L[src], s_len[src], floor(s_len
   stub_rd = 0; undo_change();
   check(s_len[0] == 20000, "and Undo brings it back");
 );
+
+// ---- Voices once the window has drawn ----
+// Names ignore case: the window's "nv" (each control's new value) must not be the
+// voice count, or drawing leaves 1 voice (0 with Align phase off) and @sample walks
+// past the voices into the samples' tables (found in Kalibre, Build 887).
+memset(v_on, 0, 8); next_v = 0; noise(0, 1000);
+frame();
+start_voice(0, 1, 0); start_voice(0, 1, 0); start_voice(0, 1, 0);
+vcount = 0; vi = 0; loop(8, vcount += v_on[vi] ? 1 : 0; vi += 1;);
+check(vcount == 3, "three notes after the window has drawn play three voices");
+memset(v_on, 0, 8);
 
 // ---- Memory -------------------------------------------------------------------------
 check(s_gain + 4 < 8388608, "everything fits in a JSFX's memory");

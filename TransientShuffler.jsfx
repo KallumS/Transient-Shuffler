@@ -61,7 +61,10 @@ gfx_ext_retina = 1;
 MAXLEN = 800000;              // frames per sound: 16.6 s at 48 kHz
 CHUNK = 65536;
 PEAKW = 4096;                 // widest waveform drawn, in pixels
-NV = 8;                       // voices
+// Not "NV": EEL2's names ignore case, so the window's "nv" (each control's
+// new value) would be the same variable, and drawing would change how many
+// voices @sample walks, past the voices into the samples' tables.
+N_VOICES = 8;                 // voices
 
 A_L = 0;            A_R = MAXLEN;
 B_L = 2 * MAXLEN;   B_R = 3 * MAXLEN;
@@ -72,9 +75,9 @@ CHUNKBUF = 10 * MAXLEN;
 PEAKS = CHUNKBUF + CHUNK;                 // 3 rows of min/max per pixel
 TABLES = PEAKS + 3 * 2 * PEAKW;
 
-v_src = TABLES; v_pos = v_src + NV; v_gain = v_pos + NV; v_on = v_gain + NV;
+v_src = TABLES; v_pos = v_src + N_VOICES; v_gain = v_pos + N_VOICES; v_on = v_gain + N_VOICES;
 // Per sound: 0 = A, 1 = B, 2 = A with B's attack, 3 = B with A's attack
-s_L = v_on + NV; s_R = s_L + 4; s_len = s_R + 4; s_on = s_len + 4;
+s_L = v_on + N_VOICES; s_R = s_L + 4; s_len = s_R + 4; s_on = s_len + 4;
 s_pk = s_on + 4; s_fsr = s_pk + 4; s_nch = s_fsr + 4; s_err = s_nch + 4;
 s_lag = s_err + 4; s_pol = s_lag + 4; s_gain = s_pol + 4;
 s_tend = s_gain + 4;                      // A and B: where the attack ends (0 if not found)
@@ -524,7 +527,7 @@ function housekeeping()
 function start_voice(src, gain, delay) local(v)
 (
   s_len[src] > 0 ? (
-    v = next_v; next_v = (next_v + 1) % NV;
+    v = next_v; next_v = (next_v + 1) % N_VOICES;
     v_src[v] = src; v_pos[v] = -delay; v_gain[v] = gain; v_on[v] = 1;
     last_v = v;
   );
@@ -931,7 +934,7 @@ dirty = 1;
 (time_precise() - gfx_seen > 0.5) ? housekeeping();
 
 ui_trig != ui_trig_seen ? (ui_trig_seen = ui_trig; start_voice(ui_trig_src, 1, 0););
-ui_stop != ui_stop_seen ? (ui_stop_seen = ui_stop; memset(v_on, 0, NV););
+ui_stop != ui_stop_seen ? (ui_stop_seen = ui_stop; memset(v_on, 0, N_VOICES););
 
 while (midirecv(ofs, m1, m2, m3)) (
   ((m1 & 0xF0) == 0x90 && m3 > 0) ? (
@@ -946,7 +949,7 @@ outg = db2g(out_db);
 out_l = thru_on ? spl0 : 0;
 out_r = thru_on ? spl1 : 0;
 vi = 0;
-loop(NV,
+loop(N_VOICES,
   v_on[vi] ? (
     vp = v_pos[vi];
     vp >= 0 ? (
