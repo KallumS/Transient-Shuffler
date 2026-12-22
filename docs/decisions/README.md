@@ -23,3 +23,4 @@ replaced it.
 | [0011](0011-apples-pages-stay-out-of-the-repository.md) | Apple's guideline pages stay out of the repository | Accepted |
 | [0012](0012-find-where-the-attack-ends.md) | Find where each attack ends, and keep all of it | Accepted |
 | [0013](0013-snap-to-zero-crossings.md) | Snap to zero crossings, both sounds at once | Accepted |
+| [0014](0014-the-window-in-eleven-themes.md) | The window in eleven themes, what changes fades, and no bar under a chosen button | Accepted |
