@@ -27,6 +27,10 @@
         <changelog><![CDATA[First release through ReaPack. Gives one sample the attack of another: drop two samples on it and the result keeps A's body and takes B's attack, or the other way round.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/30ca4510e9b4070860111218bdad800ed72aebdf/TransientShuffler.jsfx</source>
       </version>
+      <version name="1.1" author="kallums" time="2026-12-22T19:47:50Z">
+        <changelog><![CDATA[Themes: Options → Theme shows the window in any of Kalibre's eleven colour themes. What a click changes now fades (Fades in the same menu turns them off). No line under a chosen button: its colour says it's chosen. The voice count's rename (N_VOICES, 15 December) is in this version too.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/4adb6d7ae7d68e1fed5b2292b005aad1ed81fdaa/TransientShuffler.jsfx</source>
+      </version>
       <metadata>
         <description><![CDATA[{\pard Transient Shuffler\par
 Gives one sample the attack of another. Drop two samples on it: the result keeps A's body (its sustain and tail) and takes B's attack, or the other way round.\par
