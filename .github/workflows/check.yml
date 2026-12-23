@@ -1,0 +1,23 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: WDL's EEL2 interpreter
+        run: |
+          git clone -q --depth 1 https://github.com/justinfrankel/WDL "$RUNNER_TEMP/WDL"
+          make -s -C "$RUNNER_TEMP/WDL/WDL/eel2" NO_GFX=1 MAXLOOP=1048576 loose_eel
+      - name: The tests
+        run: |
+          python3 tests/run_tests.py "$RUNNER_TEMP/WDL/WDL/eel2/loose_eel"
