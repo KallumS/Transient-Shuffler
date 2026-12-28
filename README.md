@@ -100,10 +100,13 @@ has focus:
 - **Apple's Human Interface Guidelines.** Checked against all 19 Foundations
   pages. See [docs/apple-hig-review.md](docs/apple-hig-review.md) for what
   changed, what was already met, and what a JSFX can't do.
-- **Options → Theme**: the window in any of Kalibre's eleven colour themes:
-  Midnight Yellow (as it always was), Violet Lime, Crimson Night, Obsidian,
-  Porcelain (the light one), Cobalt Flare, Emerald Glow, Ember Gold,
-  Frostbite, Copper Tide and Plum Gold.
+- **Options → Theme**: the window in any of Kalibre's twenty-one colour
+  themes: Midnight Yellow (as it always was), Violet Lime, Crimson Night,
+  Obsidian, Porcelain, Cobalt Flare, Emerald Glow, Ember Gold, Frostbite,
+  Copper Tide, Plum Gold, Pebble Lemon, Graphite Tangerine, Gunmetal Blue,
+  Slate Mint, Ink Azure, Chalk Apricot, Concrete Green, Steel Turquoise, Linen
+  Meadow and Silver Lagoon. Porcelain, Pebble Lemon, Chalk Apricot, Concrete
+  Green, Linen Meadow and Silver Lagoon are the light ones.
 - What a click changes in the window passes from how it was to how it is,
   instead of jumping. **Fades** in the same menu turns them off.
 
