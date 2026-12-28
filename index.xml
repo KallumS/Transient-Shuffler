@@ -35,6 +35,10 @@
         <changelog><![CDATA[Twenty-one themes to choose from: ten new, and the earlier ones further apart, each with its own colour of button. Every word still reads clearly in all of them.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/20736faf02ebb8855d78df7b5718062527da1c4b/TransientShuffler.jsfx</source>
       </version>
+      <version name="1.3" author="kallums" time="2026-12-28T19:32:31Z">
+        <changelog><![CDATA[Twenty themes to choose from now: Porcelain is gone. Whichever other theme you use stays as it is.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/bbac72b7249e3f758ab84ed8a9d3341a102a98d0/TransientShuffler.jsfx</source>
+      </version>
       <metadata>
         <description><![CDATA[{\pard Transient Shuffler\par
 Gives one sample the attack of another. Drop two samples on it: the result keeps A's body (its sustain and tail) and takes B's attack, or the other way round.\par
