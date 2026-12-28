@@ -11,3 +11,4 @@ looked broken and wasn't.
 | [2026-10-25](2026-10-25.md) | Find attack: where each sample's attack ends, from its level and its brightness. Snap to zero crossings for both sounds at once. The crossfade now starts at the attack length. |
 | [2026-12-15](2026-12-15.md) | The voice count shared its name with the window's `nv` (names ignore case): one voice once the window had drawn, and a frame drawn could let the sound write past its voices. Renamed `N_VOICES`, with a test. |
 | [2026-12-22](2026-12-22.md) | The window in eleven themes, what changes fades, and no bar under a chosen button, brought from Kalibre. |
+| [2026-12-28](2026-12-28.md) | Kalibre's twenty themes: ten new, the earlier ones further apart, Porcelain gone. |

@@ -173,8 +173,9 @@ Version 1.0 was built on 2026-10-15, reviewed against Apple's HIG and
 merged into `main` (pull request #1).
 
 On 2026-10-25, *Find attack* (0012) and *Snap to zero crossings* (0013)
-were added, and the crossfade now starts at the attack length. That work is
-on `claude/loving-carson-xcyc30`, restarted from `main`.
+were added, and the crossfade now starts at the attack length. All of it is
+on `main` and in the ReaPack index. 1.1 (2026-12-22) has Kalibre's themes and
+fades (0014), and 1.3 (2026-12-28) its twenty themes.
 
 **It hasn't been tried in REAPER yet.** These depend on REAPER behaviour the
 tests stub out:
