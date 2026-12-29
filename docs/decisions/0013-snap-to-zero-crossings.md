@@ -1,7 +1,7 @@
 # 0013 - Snap to zero crossings, both sounds at once
 
 - **Date:** 2026-10-25
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0015](0015-the-splice-as-it-is-heard.md): left and right are measured apart
 
 ## Context
 

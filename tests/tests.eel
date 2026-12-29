@@ -69,7 +69,7 @@ function check_hybrid(d, a, b, label) local(pre, g, lag, onA, onB, n1, i2, n2, s
 );
 
 // ---- Hits found, results put together -------------------------------------
-attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; onset_db = -30;
+blend = 100; attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; onset_db = -30;
 result_sel = 0; midi_plays = 0; out_db = 0; thru_on = 0;
 
 lenA = full_size ? MAXLEN : 150000;
@@ -253,7 +253,7 @@ mouse_x = cell_x(0) + cw / 2; frame();
 mouse_cap = 1; frame(); mouse_cap = 0; frame(); mouse_cap = 1; frame();
 check(attack_ms == 30, "a double-click puts the slider back");
 mouse_cap = 0; frame();
-check(cell_y(9) + 44 < sep_y && sep_y < rowA_y, "the controls sit above the waveforms, none at the bottom");
+check(cell_y(11) + 44 < sep_y && sep_y < rowA_y, "the controls sit above the waveforms, none at the bottom");
 
 // Scroll to zoom.
 mouse_x = wx + ww / 2; mouse_y = rowB_y + 10; span = view_t1 - view_t0;
@@ -261,14 +261,14 @@ mouse_wheel = 240; frame();
 check(view_mode == 2 && view_t1 - view_t0 < span, "scrolling up zooms in");
 
 // Click the Align phase box.
-was = align_on; mouse_x = cell_x(8) + 8; mouse_y = cell_y(8) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+was = align_on; mouse_x = cell_x(9) + 8; mouse_y = cell_y(9) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame();
 check(align_on == !was, "clicking Align phase switches it");
 mouse_cap = 1; frame(); mouse_cap = 0; frame();
 check(align_on == was, "and back");
 
 // Find attack: the slider shows what was found; moving it, or dragging
 // the splice, is a choice made by hand and turns Find attack off.
-mouse_x = cell_x(5) + 8; mouse_y = cell_y(5) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+mouse_x = cell_x(6) + 8; mouse_y = cell_y(6) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame();
 check(find_on == 1 && (stub_automated & 1024), "clicking Find attack turns it on");
 frame();
 check(abs(att_shown - s_tend[1] / srate * 1000) < 0.1, "Attack length shows the attack that was found");
@@ -278,7 +278,7 @@ check(find_on == 0, "moving Attack length turns Find attack off");
 find_on = 1; dirty = 1; frame(); frame();
 mouse_x = splice_x; mouse_y = rowA_y + 10; frame(); mouse_cap = 1; frame(); mouse_x += 30; frame(); mouse_cap = 0; frame();
 check(find_on == 0, "so does dragging the splice");
-mouse_x = cell_x(6) + 8; mouse_y = cell_y(6) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame(); frame();
+mouse_x = cell_x(7) + 8; mouse_y = cell_y(7) + 16 + 14; mouse_cap = 1; frame(); mouse_cap = 0; frame(); frame();
 check(snap_on == 1 && (stub_automated & 2048), "clicking Snap to zero crossings turns it on");
 check(abs(att_s - attack_ms / 1000 * srate) <= floor(0.005 * srate) + 1, "the drawn splice is the snapped one");
 mouse_cap = 1; frame(); mouse_cap = 0; frame();
@@ -447,8 +447,250 @@ vcount = 0; vi = 0; loop(8, vcount += v_on[vi] ? 1 : 0; vi += 1;);
 check(vcount == 3, "three notes after the window has drawn play three voices");
 memset(v_on, 0, 8);
 
+// ---- What an outside review found (decision 0015) -------------------------------------
+function silence(src, n) ( memset(s_L[src], 0, n); memset(s_R[src], 0, n); s_len[src] = n; );
+function out_peak(d) ( region_peak(s_L[d], s_R[d], s_len[d], 0, s_len[d]); );
+srate = 48000; loaded_sr = srate; onset_db = -30; trim_db = 0; match_on = 1; align_on = 1; find_on = 0; snap_on = 0;
+attack_ms = 30; xfade_ms = 10;
+
+// A borrowed attack that is quiet up to the splice, and loud just after it.
+silence(0, 24000); i = 0; loop(20000, A_L[1000 + i] = A_R[1000 + i] = 0.5 * cos(2 * $pi * 60 * i / srate) * exp(-i / 12000); i += 1;);
+silence(1, 24000); i = 0; loop(20000, B_L[1000 + i] = B_R[1000 + i] = (i < 1488 ? 0.04 : 0.9) * cos(2 * $pi * 200 * i / srate); i += 1;);
+fresh();
+check(out_peak(2) < 0.5 * 1.5, "a peak just inside the crossfade isn't turned up past the body's own level");
+check(abs(s_pk[2] - out_peak(2)) < 0.000001, "the result's peak is known, for the window to show");
+snap_on = 1; fresh();
+check(out_peak(2) < 0.5 * 1.5, "nor when the splice has been snapped");
+snap_on = 0;
+
+// Next to nothing before the splice: Match level stops at +24 dB.
+i = 0; loop(20000, B_L[1000 + i] = B_R[1000 + i] = 0.0005 * cos(2 * $pi * 200 * i / srate); i += 1;);
+fresh();
+check(s_gain[2] <= db2g(24) + 0.000001, "Match level turns up by 24 dB at most");
+
+// Left and right opposite: their sum is silence, but they are the same sound.
+i = 0; loop(24000, x = i < 1000 ? 0 : 0.5 * sin(2 * $pi * 110 * (i - 1000) / srate) * exp(-(i - 1000) / 9000); A_L[i] = x; A_R[i] = -x; i += 1;);
+s_len[0] = 24000; copy_sound(1, 0, 1); fresh();
+check(s_lag[2] == 0 && s_pol[2] == 1 && s_len[2] == s_len[0] - s_on[0] + s_on[2], "a wide stereo sound matched with itself needs no shift");
+check(max_diff(2, 0, 0, s_on[0] - s_on[2], s_len[2], 1) < 0.0000001, "and comes back unchanged");
+i = 0; loop(24000, B_L[i] = i + 40 < 24000 ? A_L[i + 40] : 0; B_R[i] = -B_L[i]; i += 1;);
+fresh(); s_on[1] = s_on[0]; make_hybrid(2, 1, 0);
+check(s_lag[2] == 40, "a wide stereo sound is still lined up when it is out by 40 samples");
+
+// Nothing in common, or nothing there: the body stays where it is.
+noise(0, 40000); noise(1, 40000); fresh();
+check(s_lag[2] == 0 && s_pol[2] == 1, "unrelated sounds aren't shifted or flipped");
+synth(0, 48000, 2400, 50, 0.6, 0, 0); synth(1, 24000, 700, 90, 0.08, 0.9, 1);
+i = 3 * 480; loop(24000 - 700 - i, B_L[700 + i] = B_R[700 + i] = 0.000001 * sin(2 * $pi * 50 * i / srate); i += 1;);
+fresh();
+check(s_lag[2] == 0 && s_pol[2] == 1, "a splice in near-silence isn't lined up by its noise");
+
+// After snapping, the crossfade's shape is measured where the splice now is.
+make_hit(0, 96000, 2400, 0, 0.002, 0.8, 50, 0.6, 0, 0.001);
+make_hit(1, 30000, 700, 0.9, 0.002, 0.8, 90, 0.08, 0, 0.002);
+attack_ms = 31.3; xfade_ms = 2; snap_on = 1; fresh();
+check(s_att[2] != att_s, "(this splice does move when snapped)");
+c = ea = eb = 0; i = 0;
+loop(s_xf[2], t = s_s0[2] + i;
+  x = B_L[s_on[1] + t]; y = A_L[s_on[0] + t + s_lag[2]]; c += x * y; ea += x * x; eb += y * y; i += 1;);
+check(abs(s_like[2] - max(0, s_pol[2] * c / sqrt(ea * eb))) < 0.000001, "the crossfade is shaped by how alike the two are at the snapped splice");
+snap_on = 0; attack_ms = 30; xfade_ms = 10;
+
+// An attack sample shorter than the attack length: no hole.
+synth(0, 48000, 2400, 50, 0.6, 0, 0);
+silence(1, 480); i = 0; loop(480, B_L[i] = B_R[i] = 0.8 * (rand(2) - 1) * exp(-i / 150); i += 1;);
+function longest_gap(d, upto) local(i, run, best)
+( i = 0; run = best = 0; loop(upto, abs(s_L[d][i]) < 0.0000001 ? (run += 1; best = max(best, run)) : (run = 0); i += 1;); best; );
+fresh();
+check(longest_gap(2, 4800) < 48, "a 10 ms click leaves no silence before the body");
+check(s_s0[2] + s_xf[2] <= s_len[1] - s_on[1], "the splice and crossfade fit inside the attack sample");
+check(s_att[2] >= 0.7 * (s_len[1] - s_on[1]), "and most of the click is kept whole");
+check_hybrid(2, 1, 0, "a result from a short attack is exact");
+snap_on = 1; fresh();
+check(s_s0[2] + s_xf[2] <= s_len[1] - s_on[1], "snapping keeps the splice inside the attack sample");
+snap_on = 0; s_len[1] = 1; B_L[0] = B_R[0] = 0.5; fresh();
+check(s_len[2] > 0 && s_xf[2] >= 1 && s_s0[2] >= 0, "a one-sample attack is no trouble");
+
+// Only what shapes the results makes them again.
+synth(1, 30000, 700, 90, 0.08, 0.9, 1); fresh();
+v0 = view_ver; out_db = -3; midi_plays = 1; thru_on = 1; result_sel = 1; sec_slider(); housekeeping();
+check(view_ver == v0, "Output, MIDI, pass-through and Result don't remake the results");
+out_db = 0; midi_plays = 0; thru_on = 0; result_sel = 0;
+function remakes() ( v0 = view_ver; sec_slider(); housekeeping(); view_ver == v0 + 1; );
+attack_ms = 31; ok = remakes(); xfade_ms = 11; ok &= remakes(); trim_db = 1; ok &= remakes(); match_on = 0; ok &= remakes();
+align_on = 0; ok &= remakes(); onset_db = -31; ok &= remakes(); blend = 50; ok &= remakes(); offset_ms = 1; ok &= remakes(); flip_on = 1; ok &= remakes(); blend = 100; offset_ms = flip_on = 0; find_on = 1; ok &= remakes(); snap_on = 1; ok &= remakes();
+check(ok, "everything that shapes them does");
+attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; onset_db = -30; find_on = 0; snap_on = 0; fresh();
+
+function tone(sr, f) ( make_file(1, sr, sr / 2, f, 1, 0, 0); load_slot(0); peak_mid(0) * 10; );
+
+// Printing something too loud says so.
+trim_db = 24; fresh(); print_result();
+check(s_pk[2] > 1 && status_warn && strlen(#status) > 45, "printing past 0 dB warns that it may clip");
+trim_db = 0; fresh(); print_result();
+check(!status_warn, "and otherwise doesn't");
+begin_change();
+
+!full_size ? (
+  // 96 kHz, longer than MAXLEN as it is in the file, but not once converted.
+  stub_fh = 1;
+  make_file(1, 96000, 360000, 1000, 1, 0, 0); load_slot(0);
+  check(s_len[0] == 180000 && !s_cut[0], "a 96 kHz file that fits once converted comes in whole");
+  e = 0; i = 200; loop(179600, e = max(e, abs(A_L[i] - A_L[200 + (i - 200) % 48])); i += 1;);
+  check(e < 0.0001, "with no seam where one piece of it meets the next");
+  check(abs(region_peak(A_L, A_L, 180000, 170000, 179900) - 0.1) < 0.002, "and its end is there");
+  make_file(1, 96000, 500000, 1000, 1, 0, 0);
+  s_len[0] = 0; begin_change(); replace_slot(0, "/x/Long.wav");
+  check(s_len[0] == MAXLEN && s_cut[0], "one too long even then is cut, and known to be");
+  check(status_warn && strlen(#status) > 0, "and dropping it says so");
+  // A sweep of rates and pitches: right level, nothing folded back.
+  sweep_ok = 1; f = 50;
+  while (f <= 10000) ( sweep_ok &= abs(tone(96000, f) - 1) < 0.12 && abs(tone(44100, f) - 1) < 0.12; f *= 1.5; );
+  check(sweep_ok, "50 Hz to 10 kHz comes through conversion within 1 dB");
+);
+
+// ---- Attack blend (decision 0016) -----------------------------------------------------
+synth(0, 96000, 2400, 50, 0.6, 0.2, 0); synth(1, 30000, 700, 90, 0.08, 0.9, 1);
+attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; find_on = 0; snap_on = 0; blend = 100; fresh();
+check_hybrid(2, 1, 0, "at 100% the result is the borrowed attack, as it always was");
+// The difference between a result and the body it was made on, from the start.
+function off_body(d, b) ( max_diff(d, 0, b, s_on[b] - s_on[d] + s_lag[d], s_len[d], 1); );
+blend = 0; fresh();
+check(off_body(2, 0) < 0.0000001, "at 0% the result is A, all of it");
+check(off_body(3, 1) < 0.0000001, "or B, the other way round");
+trim_db = 12; snap_on = 1; fresh();
+check(off_body(2, 0) < 0.0000001, "whatever the trim and the splice");
+trim_db = 0; snap_on = 0;
+silence(1, 480); i = 0; loop(480, B_L[i] = B_R[i] = 0.8 * (rand(2) - 1) * exp(-i / 150); i += 1;); fresh();
+check(off_body(2, 0) < 0.0000001 && s_on[2] - max(0, s_lag[2]) == 240, "even with a click that starts at once: A's rise isn't cut");
+synth(1, 30000, 700, 90, 0.08, 0.9, 1);
+
+// In between: some of each, moving from one to the other, and no jump.
+blend = 100; fresh(); g100 = s_gain[2]; blend = 75; fresh();
+check(abs(s_gain[2] - g100) < 0.000001, "blending doesn't change how the borrowed attack is matched");
+check(max_step(2, s_on[2] + s_s0[2] - 50, s_xf[2] + 100) < 0.05, "a blended attack joins the body smoothly");
+check(max_diff(2, s_on[2] + s_s0[2] + s_xf[2], 0, s_on[0] + s_s0[2] + s_xf[2] + s_lag[2], 20000, 1) < 0.000000001, "and after it the body is as it was");
+prev = -1; ok = 1; blend = 0;
+loop(5, fresh(); e = 0; i = 0; loop(1200, e += sqr(H1_L[s_on[2] + i] - A_L[s_on[0] + s_lag[2] + i]); i += 1;); ok &= e > prev; prev = e; blend += 25;);
+check(ok, "each step up is further from A's own attack");
+
+// Alike or not, the level holds.
+copy_sound(1, 0, 1); blend = 50; fresh();
+check(off_body(2, 0) < 0.0000001, "a sound blended with itself is unchanged");
+copy_sound(1, 0, -1); fresh();
+check(off_body(2, 0) < 0.0000001, "or with itself upside down");
+noise(0, 40000); noise(1, 40000); match_on = 0; align_on = 0; attack_ms = 100; xfade_ms = 40; fresh();
+e_att = energy(2, s_on[2] + 200, 4000); e_mid = energy(2, s_on[2] + s_s0[2], s_xf[2]);
+check(e_att > 0.27 && e_att < 0.40, "unrelated sounds keep their level at 50%");
+check(e_mid > 0.27 && e_mid < 0.40, "and through the crossfade after it");
+match_on = align_on = 1; attack_ms = 30; xfade_ms = 10; blend = 100;
+
+// The slider.
+synth(0, 48000, 2400, 50, 0.6, 0, 0); synth(1, 30000, 700, 90, 0.08, 0.9, 1); fresh();
+focus_id = 0; gfx_w = 820; gfx_h = 704; mouse_x = mouse_y = -1; mouse_cap = 0; frame();
+stub_automated = 0; tw = cw - 16; mouse_x = cell_x(3) + 8 + 0.5 * tw; mouse_y = cell_y(3) + 30; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(abs(blend - 50) < 1 && (stub_automated & 16384), "the Attack blend slider moves it, and tells REAPER");
+focus_id = 16; mouse_x = mouse_y = -1; before = blend; press('rght');
+check(abs(blend - before - 1) < 0.11, "an arrow key moves it by 1%");
+focus_id = 0; blend = 100; dirty = 1; frame();
+
+// ---- Hearing one part alone (decision 0017) ---------------------------------------------
+synth(0, 48000, 2400, 50, 0.6, 0, 0); synth(1, 30000, 700, 90, 0.08, 0.9, 1);
+blend = 60; attack_ms = 30; xfade_ms = 10; find_on = snap_on = 0; out_db = 0; thru_on = 0; result_sel = 0; fresh();
+sec_block();   // any Stop still waiting from the checks above
+memset(v_on, 0, N_VOICES); splice_at = s_on[2] + s_s0[2]; fade_end = splice_at + s_xf[2];
+// Attack into SCRATCH, then Body added to it from the splice on.
+memset(SCRATCH, 0, 100000);
+audition_part(2, 1); sec_block(); check(play_part == 1 || v_part[last_v] == 1, "Attack starts the attack alone");
+k = 0; loop(fade_end + 500, spl0 = spl1 = 0; sec_sample(); SCRATCH[2 * k] = spl0; SCRATCH[2 * k + 1] = spl1; k += 1;);
+check(!play_on, "and stops where the crossfade ends");
+check(abs(SCRATCH[2 * 1000] - H1_L[1000]) < 0.0000001, "up to the splice it is the result's attack");
+check(abs(SCRATCH[2 * (fade_end - 1)]) < 0.01, "fading out by the end");
+audition_part(2, 2); sec_block();
+k = splice_at; spl0 = spl1 = 0; sec_sample(); first = abs(spl0);
+check(first < 0.01 && play_part == 2 && play_pos == splice_at + 1, "Body starts at once, at the splice, fading in");
+SCRATCH[2 * k] += spl0; SCRATCH[2 * k + 1] += spl1; k += 1;
+loop(20000, spl0 = spl1 = 0; sec_sample(); SCRATCH[2 * k] += spl0; SCRATCH[2 * k + 1] += spl1; k += 1;);
+e = 0; i = 0; loop(splice_at + 20000, e = max(e, max(abs(SCRATCH[2 * i] - H1_L[i]), abs(SCRATCH[2 * i + 1] - H1_R[i]))); i += 1;);
+check(e < 0.0000001, "the two parts add up to the result exactly");
+audition_part(2, 1); sec_block(); vcount = 0; vi = 0; loop(N_VOICES, vcount += v_on[vi]; vi += 1;);
+check(vcount == 1, "a part plays by itself: what was sounding stops");
+audition_part(2, 2); sec_block(); audition(2); sec_block(); vcount = 0; vi = 0; loop(N_VOICES, vcount += v_on[vi]; vi += 1;);
+check(vcount == 1 && v_part[last_v] == 0, "and Play after a part isn't played over it");
+start_voice(3, 1, 0); check(v_part[last_v] == 0, "a MIDI note always plays the whole sound");
+memset(v_on, 0, N_VOICES); play_on = 0;
+
+// The buttons.
+gfx_w = 820; gfx_h = 704; focus_id = 0; mouse_cap = 0; mouse_x = mouse_y = -1; frame();
+check(rowR_y + rowR_h + 22 <= gfx_h && rowR_h >= 172, "there is room for them at the size the window opens");
+mouse_x = pad + 10; mouse_y = rowR_y + 144 + 14; t0 = ui_trig; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(ui_trig == t0 + 1 && ui_trig_src == 2 && ui_trig_part == 1, "the Attack button plays the attack");
+mouse_x = pad + 110; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(ui_trig == t0 + 2 && ui_trig_part == 2, "the Body button plays the body");
+play_on = 1; play_src = 2; play_part = 2; st0 = ui_stop; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(ui_stop == st0 + 1, "and stops it while it sounds");
+mouse_x = mouse_y = -1; stub_key = 32; frame(); stub_key = 0;
+check(ui_stop == st0 + 2, "Space stops a part too");
+play_on = play_part = 0; k = 0; seen = 0; while (seen != 3 && k < 40) ( press(9); seen |= focus_id == 24 ? 1 : focus_id == 25 ? 2 : 0; k += 1; );
+check(seen == 3, "Tab reaches both");
+focus_id = 0; blend = 100; ui_trig_seen = ui_trig; ui_stop_seen = ui_stop; fresh();
+
+// ---- Offset and Flip (decision 0018) ----------------------------------------------------
+synth(0, 48000, 2400, 50, 0.6, 0.2, 0); synth(1, 30000, 700, 90, 0.08, 0.9, 1);
+blend = 100; attack_ms = 30; xfade_ms = 10; find_on = snap_on = 0; match_on = align_on = 1; offset_ms = flip_on = 0; fresh();
+lag0 = s_lag[2]; pol0 = s_pol[2];
+offset_ms = 2; fresh();
+check(s_lag[2] == lag0 + 96 && s_pol[2] == pol0, "Offset is added to what Align phase found");
+check_hybrid(2, 1, 0, "a result with an offset is exact");
+offset_ms = 0; flip_on = 1; fresh();
+check(s_lag[2] == lag0 && s_pol[2] == -pol0, "Flip turns the attack over from how Align phase left it");
+check_hybrid(2, 1, 0, "a flipped result is exact");
+align_on = 0; offset_ms = -0.5; fresh();
+check(s_lag[2] == -24 && s_pol[2] == -1, "both work with Align phase off");
+flip_on = 0; smooth_off = 1; attack_ms = 2;
+offset_ms = 10; fresh(); check(s_lag[2] == 480, "10 ms later"); check_hybrid(2, 1, 0, "exact at one end"); check_hybrid(3, 0, 1, "both ways");
+offset_ms = -10; fresh(); check(s_lag[2] == -480, "10 ms earlier"); check_hybrid(2, 1, 0, "exact at the other end"); check_hybrid(3, 0, 1, "both ways");
+smooth_off = 0; attack_ms = 30;
+
+// + is the attack later: a click under the body's own click comes after it.
+silence(0, 24000); A_L[2000] = A_R[2000] = 1; silence(1, 24000); B_L[2000] = B_R[2000] = 1;
+blend = 50; offset_ms = 5; fresh();
+check(H1_L[s_on[2]] > 0.3 && H1_L[s_on[2] - 240] > 0.3, "a positive offset puts the borrowed attack after the body's own");
+offset_ms = -5; fresh();
+check(H1_L[s_on[2]] > 0.3 && H1_L[s_on[2] + 240] > 0.3, "and a negative one before it");
+
+// The body's own attack is never cut off by moving it earlier.
+synth(0, 48000, 2400, 50, 0.6, 0.2, 0); synth(1, 30000, 700, 90, 0.08, 0.9, 1);
+blend = 0; offset_ms = 10; align_on = 1; fresh();
+check(s_on[2] - s_lag[2] >= 240 && off_body(2, 0) < 0.0000001, "at 0% blend the sample is whole, whatever the offset");
+flip_on = 1; fresh();
+check(off_body(2, 0) < 0.0000001, "and never upside down");
+blend = 100;
+
+// Attack and Body still add up.
+offset_ms = 3.3; fresh(); sec_block(); memset(v_on, 0, N_VOICES); fade_end = s_on[2] + s_s0[2] + s_xf[2];
+memset(SCRATCH, 0, 50000);
+audition_part(2, 1); sec_block(); k = 0; loop(fade_end + 10, spl0 = spl1 = 0; sec_sample(); SCRATCH[k] = spl0; k += 1;);
+audition_part(2, 2); sec_block(); k = s_on[2] + s_s0[2]; loop(4000, spl0 = spl1 = 0; sec_sample(); SCRATCH[k] += spl0; k += 1;);
+e = 0; i = 0; loop(k, e = max(e, abs(SCRATCH[i] - H1_L[i])); i += 1;);
+check(e < 0.0000001, "Attack and Body add up with an offset and a flip");
+memset(v_on, 0, N_VOICES); play_on = play_part = 0; offset_ms = flip_on = 0; fresh();
+
+// The controls.
+gfx_w = 820; gfx_h = 704; focus_id = 0; mouse_cap = 0; mouse_x = mouse_y = -1; frame();
+stub_automated = 0; tw = cw - 60 - 16; mouse_x = cell_x(10) + 8 + 0.75 * tw; mouse_y = cell_y(10) + 30; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(abs(offset_ms - 5) < 0.2 && (stub_automated & 32768), "the Offset slider moves it, and tells REAPER");
+offset_ms = 0; focus_id = 17; mouse_x = mouse_y = -1; mouse_cap = 8; press('rght'); mouse_cap = 0;
+check(abs(offset_ms - 0.04) < 0.021, "Shift and an arrow move it by hundredths of a millisecond");
+focus_id = 0; offset_ms = 0;
+mouse_x = cell_x(10) + cw - 24; mouse_y = cell_y(10) + 30; mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(flip_on == 1 && offset_ms == 0 && (stub_automated & 65536), "the Flip button turns it on, and not the slider beside it");
+mouse_cap = 1; frame(); mouse_cap = 0; frame();
+check(flip_on == 0, "and off");
+mouse_x = mouse_y = -1; frame();
+
 // ---- Memory -------------------------------------------------------------------------
-check(s_gain + 4 < 8388608, "everything fits in a JSFX's memory");
+check(WIN + 0.05 * 384000 * 2 < 8388608, "everything fits in a JSFX's memory");
 
 printf("%s: %d passed, %d failed\n", full_size ? "full size" : "small", passed, fails);
 fails == 0 ? printf("ALL PASSED\n");

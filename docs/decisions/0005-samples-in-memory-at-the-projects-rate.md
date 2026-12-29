@@ -1,7 +1,7 @@
 # 0005 - Samples are held in memory at the project's rate; only their paths are saved
 
 - **Date:** 2026-10-15
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0015](0015-the-splice-as-it-is-heard.md): the length limit applies after converting the rate
 
 ## Context
 

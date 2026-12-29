@@ -1,7 +1,7 @@
 # 0003 - A crossfade that holds its level, and lines the two up first
 
 - **Date:** 2026-10-15
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0015](0015-the-splice-as-it-is-heard.md): how the two are compared, and when the body is left alone
 
 ## Context
 

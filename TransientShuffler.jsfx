@@ -1,6 +1,6 @@
 desc:Transient Shuffler
 //author: Kallum Shah
-//version: 1.3
+//version: 1.4
 //about:
 //  Give one sample the attack of another. Drop two samples on the window:
 //  the result keeps A's body (its sustain and tail) and takes B's attack, or
@@ -19,15 +19,24 @@ desc:Transient Shuffler
      the body is first slid up to 2.5 ms (and flipped if that matches
      better) so the splice adds rather than cancels; the crossfade's shape
      follows how alike the two are there, so the level holds either way.
+     An attack sample too short to reach that far has its splice and
+     crossfade shortened to fit inside it (0015).
   4. After the crossfade it is the body sample, untouched.
 
   With "Find attack" on, the attack length is where the attack sample's own
   attack ends, measured from the sound (find_attack_end, decision 0012).
   With "Snap to zero crossings" on, the splice moves up to 5 ms to where
-  both sounds cross zero together (0013).
+  both sounds are nearest zero together (0013).
 
   "Match level" scales the borrowed attack so its peak equals the body
   sample's own attack peak: the result is as loud as the sample it replaces.
+  What is heard of it through the crossfade counts too (0015).
+
+  "Attack blend" keeps some of the body sample's own attack: at 100% the
+  attack is all borrowed, at 0% the result is the body sample as it was (0016).
+
+  "Offset" moves the attack against the body by hand, and "Flip" turns it upside
+  down, both from wherever Align phase left it (0018).
 
   Colours are the house scheme (Good Idea's docs/COLOUR.md, as in
   Miderator's Theme.h): a dark cool-grey ground, light grey controls with
@@ -49,6 +58,9 @@ slider11:find_on=1<0,1,1{Off,On}>-Find attack
 slider12:snap_on=0<0,1,1{Off,On}>-Snap to zero crossings
 slider13:0<0,19,1{Midnight Yellow,Violet Lime,Crimson Night,Obsidian,Silver Lagoon,Cobalt Flare,Emerald Glow,Ember Gold,Frostbite,Copper Tide,Plum Gold,Pebble Lemon,Graphite Tangerine,Gunmetal Blue,Slate Mint,Ink Azure,Chalk Apricot,Concrete Green,Steel Turquoise,Linen Meadow}>-Theme
 slider14:0<0,1,1{On,Off}>-Fades
+slider15:blend=100<0,100,0.1>-Attack blend (%)
+slider16:offset_ms=0<-10,10,0.01>-Attack offset (ms)
+slider17:flip_on=0<0,1,1{Off,On}>-Flip attack
 
 in_pin:left input
 in_pin:right input
@@ -78,14 +90,21 @@ PEAKS = CHUNKBUF + CHUNK;                 // 3 rows of min/max per pixel
 TABLES = PEAKS + 3 * 2 * PEAKW;
 
 v_src = TABLES; v_pos = v_src + N_VOICES; v_gain = v_pos + N_VOICES; v_on = v_gain + N_VOICES;
+v_part = v_on + N_VOICES;                 // 0 the whole sound, 1 a result's attack alone, 2 its body
 // Per sound: 0 = A, 1 = B, 2 = A with B's attack, 3 = B with A's attack
-s_L = v_on + N_VOICES; s_R = s_L + 4; s_len = s_R + 4; s_on = s_len + 4;
+s_L = v_part + N_VOICES; s_R = s_L + 4; s_len = s_R + 4; s_on = s_len + 4;
 s_pk = s_on + 4; s_fsr = s_pk + 4; s_nch = s_fsr + 4; s_err = s_nch + 4;
 s_lag = s_err + 4; s_pol = s_lag + 4; s_gain = s_pol + 4;
 s_tend = s_gain + 4;                      // A and B: where the attack ends (0 if not found)
 s_att = s_tend + 4; s_xf = s_att + 4; s_s0 = s_xf + 4;   // results: their splice
-FOCUS = s_s0 + 4;                         // the window's controls, in Tab order
+s_like = s_s0 + 4;                           // results: how alike the two are at the splice
+s_cut = s_like + 4;                          // A and B: 1 if the file was too long to hold
+s_rx = s_cut + 4;                         // results: what shapes their crossfade (s_like, blended)
+FOCUS = s_rx + 4;                         // the window's controls, in Tab order
 ATK = FOCUS + 64;                         // find_attack_end's working space, 3 x 300
+SETTLE = 1024;                               // frames for lowpass to settle in, at a piece's ends
+TAIL = ATK + 900;                         // load_into: 2 x 2 * SETTLE, carried between pieces
+WIN = TAIL + 4 * SETTLE;                  // best_lag: the two stretches it compares
 
 s_L[0] = A_L;  s_R[0] = A_R;
 s_L[1] = B_L;  s_R[1] = B_R;
@@ -109,6 +128,7 @@ SPLICE_ID = 100;
 
 // ---- Small helpers ------------------------------------------------------------
 function db2g(db) ( 10 ^ (db / 20); );
+function g2db(g) ( 20 * log10(max(g, 0.00001)); );
 function clamp(v, lo, hi) ( max(lo, min(hi, v)); );
 
 // The attack length, the crossfade, and where the crossfade starts, in
@@ -160,59 +180,84 @@ function lowpass(buf, n, fc, fs) local(w0, cw, al, b0, b1, b2, a1, a2, a0, x1, x
   );
 );
 
-// Reads any file REAPER can, into planar stereo at the project's rate. Mono
-// is copied to both sides; more than two channels fold down, odd channels
-// left and even right. Returns the length in frames, 0 if it couldn't.
-function load_into(path, dL, dR, slot)
-  local(h, nch, fsr, avail, frames, pos, n, k, c, sl, sr2, ptr, ratio, outlen, i, x, idx, rawL, rawR, cf)
+// The next n frames of an open file, into planar stereo at rL and rR. Mono is
+// copied to both sides; more than two channels fold down, odd channels left
+// and even right.
+function read_frames(h, nch, rL, rR, frames) local(cf, pos, n, ptr, k, c, sl, sr2)
 (
-  outlen = 0;
+  cf = floor(CHUNK / nch);
+  pos = 0;
+  while (pos < frames) (
+    n = min(cf, frames - pos);
+    file_mem(h, CHUNKBUF, n * nch);
+    ptr = CHUNKBUF; k = 0;
+    nch == 1 ? (
+      loop(n, rL[pos + k] = rR[pos + k] = ptr[k]; k += 1; );
+    ) : nch == 2 ? (
+      loop(n, rL[pos + k] = ptr[0]; rR[pos + k] = ptr[1]; ptr += 2; k += 1; );
+    ) : (
+      loop(n,
+        sl = sr2 = 0; c = 0;
+        loop(nch, (c & 1) ? (sr2 += ptr[c]) : (sl += ptr[c]); c += 1; );
+        rL[pos + k] = sl / ceil(nch / 2);
+        rR[pos + k] = sr2 / floor(nch / 2);
+        ptr += nch; k += 1;
+      );
+    );
+    pos += n;
+  );
+);
+
+// Reads any file REAPER can, into planar stereo at the project's rate.
+// Returns the length in frames, 0 if it couldn't. A file at another rate is
+// converted a piece at a time, so MAXLEN limits what is kept and not what is
+// read (0015). Pieces overlap by 2 * SETTLE: long enough for the low-pass to have
+// settled, so the joins are the same as if it had been converted in one go.
+function load_into(path, dL, dR, slot)
+  local(h, nch, fsr, frames, ratio, outlen, rawL, rawR, base, have, n, last, lim, i, x, idx)
+(
+  outlen = 0; s_cut[slot] = 0;
   h = file_open(path);
   h >= 0 ? (
     nch = 0; fsr = 0;
     file_riff(h, nch, fsr);
     (nch >= 1 && fsr > 0) ? (
-      avail = file_avail(h);
-      frames = min(floor(avail / nch), MAXLEN);
-      rawL = SCRATCH; rawR = SCRATCH + MAXLEN;
-      cf = floor(CHUNK / nch);
-      pos = 0;
-      while (pos < frames) (
-        n = min(cf, frames - pos);
-        file_mem(h, CHUNKBUF, n * nch);
-        ptr = CHUNKBUF; k = 0;
-        nch == 1 ? (
-          loop(n, rawL[pos + k] = rawR[pos + k] = ptr[k]; k += 1; );
-        ) : nch == 2 ? (
-          loop(n, rawL[pos + k] = ptr[0]; rawR[pos + k] = ptr[1]; ptr += 2; k += 1; );
-        ) : (
-          loop(n,
-            sl = sr2 = 0; c = 0;
-            loop(nch, (c & 1) ? (sr2 += ptr[c]) : (sl += ptr[c]); c += 1; );
-            rawL[pos + k] = sl / ceil(nch / 2);
-            rawR[pos + k] = sr2 / floor(nch / 2);
-            ptr += nch; k += 1;
-          );
-        );
-        pos += n;
-      );
-
+      frames = floor(file_avail(h) / nch);
       ratio = fsr / srate;
       abs(ratio - 1) < 0.000001 ? (
-        memcpy(dL, rawL, frames); memcpy(dR, rawR, frames);
-        outlen = frames;
-      ) : (
-        ratio > 1.0001 ? (
-          lowpass(rawL, frames, 0.45 * srate, fsr);
-          lowpass(rawR, frames, 0.45 * srate, fsr);
-        );
-        outlen = frames > 0 ? min(floor((frames - 1) / ratio) + 1, MAXLEN) : 0;
-        i = 0;
-        loop(outlen,
-          x = i * ratio; idx = floor(x);
-          dL[i] = herm(rawL, idx, x - idx, frames);
-          dR[i] = herm(rawR, idx, x - idx, frames);
-          i += 1;
+        s_cut[slot] = frames > MAXLEN;
+        outlen = clamp(frames, 0, MAXLEN);
+        read_frames(h, nch, dL, dR, outlen);
+      ) : frames > 0 ? (
+        outlen = floor((frames - 1) / ratio) + 1;
+        s_cut[slot] = outlen > MAXLEN;
+        outlen = min(outlen, MAXLEN);
+        rawL = SCRATCH; rawR = SCRATCH + MAXLEN;
+        base = have = i = 0;              // raw[0] is the file's frame "base"
+        while (i < outlen) (
+          n = min(MAXLEN - have, frames - base - have);
+          read_frames(h, nch, rawL + have, rawR + have, n);
+          have += n;
+          last = base + have >= frames;
+          !last ? (
+            memcpy(TAIL, rawL + have - 2 * SETTLE, 2 * SETTLE);
+            memcpy(TAIL + 2 * SETTLE, rawR + have - 2 * SETTLE, 2 * SETTLE);
+          );
+          ratio > 1.0001 ? (
+            lowpass(rawL, have, 0.45 * srate, fsr);
+            lowpass(rawR, have, 0.45 * srate, fsr);
+          );
+          lim = last ? outlen : min(outlen, floor((base + have - SETTLE) / ratio));
+          loop(lim - i,
+            x = i * ratio - base; idx = floor(x);
+            dL[i] = herm(rawL, idx, x - idx, have);
+            dR[i] = herm(rawR, idx, x - idx, have);
+            i += 1;
+          );
+          !last ? (
+            memcpy(rawL, TAIL, 2 * SETTLE); memcpy(rawR, TAIL + 2 * SETTLE, 2 * SETTLE);
+            base += have - 2 * SETTLE; have = 2 * SETTLE;
+          );
         );
       );
       s_fsr[slot] = fsr;
@@ -264,7 +309,12 @@ function replace_slot(slot, path) local(had)
   );
   had ? (undo_mask |= slot == 0 ? 1 : 2);
   load_slot(slot);
-  (had && !s_err[slot]) ? (
+  s_cut[slot] ? (
+    sprintf(#status, "%s is too long to hold: only its first %.1f s are used.", slot == 0 ? #nameA : #nameB, s_len[slot] / srate);
+    status_warn = 1;
+  );
+  // A warning, about this sample or the one dropped with it, stays up.
+  (had && !status_warn) ? (
     strlen(path) ?
       sprintf(#status, "Replaced sample %s with %s.", slot == 0 ? "A" : "B", slot == 0 ? #nameA : #nameB) :
       sprintf(#status, "Cleared sample %s.", slot == 0 ? "A" : "B");
@@ -376,79 +426,181 @@ function find_attack_end(src)
   s_tend[src] = k > 0 ? clamp(k * blk, floor(0.002 * srate), floor(0.25 * srate)) : 0;
 );
 
+// How alike two sounds are over n frames from ai and bi: their correlation,
+// -1 to 1. Left goes with left and right with right, so a wide sound whose
+// sides cancel when summed still counts (0015). Sets al_ea and al_eb, the energy of
+// each.
+function alike(aL, aR, aN, ai, bL, bR, bN, bi, n) local(c, ea, eb, la, ra, lb, rb)
+(
+  c = ea = eb = 0;
+  loop(n,
+    ai < aN ? (la = aL[ai]; ra = aR[ai];) : (la = ra = 0;);
+    (bi >= 0 && bi < bN) ? (lb = bL[bi]; rb = bR[bi];) : (lb = rb = 0;);
+    c += la * lb + ra * rb; ea += la * la + ra * ra; eb += lb * lb + rb * rb;
+    ai += 1; bi += 1;
+  );
+  al_ea = ea; al_eb = eb;
+  ea * eb > 0 ? c / sqrt(ea * eb) : 0;
+);
+
+// The shift of b, within maxlag either way, at which the two are most alike
+// (or most opposite). Sets bl_r to how alike they are there: 0, with no shift,
+// if either is always below its floor, an RMS level. Both stretches are copied
+// out side by side first, so the search itself is as short as it can be.
+function best_lag(aL, aR, aN, ai, bL, bR, bN, bi, n, maxlag, afloor, bfloor)
+  local(wb, w, k, l, c, ea, eb, x, y, p, q, nm, lag)
+(
+  wb = WIN + 2 * n; w = WIN; k = ai; ea = 0;
+  loop(n,
+    k < aN ? (w[0] = aL[k]; w[1] = aR[k];) : (w[0] = w[1] = 0;);
+    ea += w[0] * w[0] + w[1] * w[1];
+    w += 2; k += 1;
+  );
+  w = wb; k = bi - maxlag;
+  loop(n + 2 * maxlag,
+    (k >= 0 && k < bN) ? (w[0] = bL[k]; w[1] = bR[k];) : (w[0] = w[1] = 0;);
+    w += 2; k += 1;
+  );
+  bl_r = 0; lag = 0; l = -maxlag;
+  ea > 2 * n * afloor * afloor ? loop(2 * maxlag + 1,
+    c = eb = 0; p = WIN; q = wb + 2 * (l + maxlag);
+    loop(n,
+      x = q[0]; y = q[1];
+      c += p[0] * x + p[1] * y; eb += x * x + y * y;
+      p += 2; q += 2;
+    );
+    eb > 2 * n * bfloor * bfloor ? (
+      nm = c / sqrt(ea * eb);
+      abs(nm) > abs(bl_r) ? (bl_r = nm; lag = l;);
+    );
+    l += 1;
+  );
+  lag;
+);
+
+// The loudest a sound gets as a borrowed attack: whole up to the splice, then
+// as the crossfade turns it down.
+function attack_peak(bl, br, n, on, pre, s0, xf, r) local(pk, k, p, wa, wb)
+(
+  pk = region_peak(bl, br, n, on - pre, on + s0);
+  k = 0;
+  loop(max(0, min(xf, n - on - s0)),
+    p = (k + 0.5) / xf;
+    wa = cos(p * $pi * 0.5); wb = sin(p * $pi * 0.5);
+    pk = max(pk, max(abs(bl[on + s0 + k]), abs(br[on + s0 + k])) * wa / sqrt(1 + 2 * r * wa * wb));
+    k += 1;
+  );
+  pk;
+);
+
 // The attack of sound a, the body of sound b, into sound d.
 function make_hybrid(d, a, b)
-  local(dL, dR, aL, aR, aN, aOn, bL, bR, bN, bOn, pre, g, pol, lag, maxlag, best, l, t, c, ea, eb,
-        va, vb, r, len, i, p, wa, wb, nm, ai, bi, pka, pkb, cw, i1, bi1, cnt, pk, y,
-        att, xf, s0, W, ra, rb, bt, cost)
+  local(dL, dR, aL, aR, aN, aOn, bL, bR, bN, bOn, pre, g, pol, lag, maxlag, best, l, t,
+        va, vb, r, r0, len, i, p, wa, wb, nm, ai, bi, pka, pkb, cw, i1, bi1, cnt, pk, room, hi,
+        att, xf, s0, W, ra, rb, bt, cost, xa, xb, rs, rx, ga, hl, hr, hasA, hasB)
 (
   dL = s_L[d]; dR = s_R[d];
   aL = s_L[a]; aR = s_R[a]; aN = s_len[a]; aOn = s_on[a];
   bL = s_L[b]; bR = s_R[b]; bN = s_len[b]; bOn = s_on[b];
 
-  pre = min(aOn, floor(0.005 * srate));
-
   // The splice: where the attack sample's attack ends, if Find attack found
   // it, else the Attack length setting.
   att = (find_on && s_tend[a] > 0) ? s_tend[a] : att_s;
   xf = max(1, floor(xfade_ms * 0.001 * srate));
+
+  // An attack sample that ends sooner has both shortened to fit inside it, or
+  // there would be silence before the body. At least three quarters of what
+  // there is stays whole.
+  room = aN - aOn;
+  xf = max(1, min(xf, max(room - att, floor(room / 4))));
+  att = max(0, min(att, room - xf));
   s0 = att;
 
-  g = db2g(trim_db);
-  match_on ? (
-    pka = region_peak(aL, aR, aN, aOn - pre, aOn + att);
-    pkb = region_peak(bL, bR, bN, bOn - pre, bOn + att);
-    (pka > 0.000001 && pkb > 0.000001) ? (g *= pkb / pka);
-  );
-
-  // Find how alike the two are across the splice, and with "Align phase"
-  // the lag (and polarity) at which they are most alike.
-  maxlag = align_on ? floor(0.0025 * srate) : 0;
+  // How alike the two are across the splice and, with "Align phase", the lag
+  // (and polarity) at which they are most alike. The body stays where it is if
+  // that is as good, if nothing is much alike, or if either sound is all but
+  // silent there (60 dB below its peak).
+  maxlag = floor(0.0025 * srate);
   cw = min(xf, max(16, floor(0.01 * srate)));
-  best = -1; lag = 0; r = 0;
-  l = -maxlag;
-  loop(2 * maxlag + 1,
-    c = ea = eb = 0; t = s0;
-    loop(cw,
-      ai = aOn + t; bi = bOn + t + l;
-      va = ai < aN ? aL[ai] + aR[ai] : 0;
-      vb = (bi >= 0 && bi < bN) ? bL[bi] + bR[bi] : 0;
-      c += va * vb; ea += va * va; eb += vb * vb;
-      t += 1;
+  lag = 0; pol = 1;
+  r = r0 = alike(aL, aR, aN, aOn + s0, bL, bR, bN, bOn + s0, cw);
+  align_on ? (
+    l = best_lag(aL, aR, aN, aOn + s0, bL, bR, bN, bOn + s0, cw, maxlag, 0.001 * s_pk[a], 0.001 * s_pk[b]);
+    abs(bl_r) >= 0.25 ? (
+      abs(r0) < abs(bl_r) - 0.001 ? (lag = l; r = bl_r;);
+      r < 0 ? (pol = -1);
     );
-    nm = ea * eb > 0 ? c / sqrt(ea * eb) : 0;
-    abs(nm) > best ? (best = abs(nm); lag = l; r = nm;);
-    l += 1;
   );
-  pol = 1;
-  align_on ? (r < 0 ? (pol = -1); r = abs(r);) : (r = max(r, 0));
+  // By hand, from there: a later attack is a body heard from further in.
+  offset_ms != 0 ? (
+    lag += floor(offset_ms * 0.001 * srate + 0.5);
+    r = alike(aL, aR, aN, aOn + s0, bL, bR, bN, bOn + s0 + lag, cw);
+  );
+  flip_on ? (pol = -pol);
+
+  // What is kept from before the hit: up to 5 ms, so the rise isn't clipped.
+  // With some of the body's own attack in it, room for that one's rise too,
+  // wherever the shift has put it.
+  W = floor(0.005 * srate);
+  pre = min(aOn, W);
+  blend < 100 ? (pre = max(pre, min(bOn, W) + max(0, lag)));
 
   // Snap to zero crossings: within 5 ms, the point where both sounds are
   // nearest zero together (each measured against its own level there), the
   // nearer the better. The crossfade starts there.
   snap_on ? (
     W = floor(0.005 * srate);
+    hi = min(att + W, max(att, room - xf));   // still inside the attack sample
     ra = rb = 0; t = max(1, att - W);
-    loop(att + W + 1 - t,
+    loop(hi + 1 - t,
       ai = aOn + t; bi = bOn + t + lag;
-      va = ai < aN ? aL[ai] + aR[ai] : 0;
-      vb = (bi >= 0 && bi < bN) ? bL[bi] + bR[bi] : 0;
+      va = ai < aN ? abs(aL[ai]) + abs(aR[ai]) : 0;
+      vb = (bi >= 0 && bi < bN) ? abs(bL[bi]) + abs(bR[bi]) : 0;
       ra += va * va; rb += vb * vb;
       t += 1;
     );
     ra = sqrt(ra / (2 * W + 1)) + 0.000000001; rb = sqrt(rb / (2 * W + 1)) + 0.000000001;
     best = 1000000000; bt = att; t = max(1, att - W);
-    loop(att + W + 1 - t,
+    loop(hi + 1 - t,
       ai = aOn + t; bi = bOn + t + lag;
-      va = ai < aN ? aL[ai] + aR[ai] : 0;
-      vb = (bi >= 0 && bi < bN) ? bL[bi] + bR[bi] : 0;
-      cost = abs(va) / ra + abs(vb) / rb + 0.5 * abs(t - att) / W;
+      va = ai < aN ? abs(aL[ai]) + abs(aR[ai]) : 0;
+      vb = (bi >= 0 && bi < bN) ? abs(bL[bi]) + abs(bR[bi]) : 0;
+      cost = va / ra + vb / rb + 0.5 * abs(t - att) / W;
       cost < best ? (best = cost; bt = t;);
       t += 1;
     );
     att = bt;
     s0 = att;
+    r = alike(aL, aR, aN, aOn + s0, bL, bR, bN, bOn + s0 + lag, cw);
   );
+  r = max(pol * r, 0);
+
+  // Match level, now that the splice is settled: both sounds measured the same
+  // way, as they would be heard through the crossfade. 24 dB up at most, so an
+  // attack that is next to nothing isn't turned into noise.
+  g = db2g(trim_db);
+  match_on ? (
+    pka = attack_peak(aL, aR, aN, aOn, pre, s0, xf, r);
+    pkb = attack_peak(bL, bR, bN, bOn, pre, s0, xf, r);
+    (pka > 0.000001 && pkb > 0.000001) ? (g *= min(pkb / pka, db2g(24)));
+  );
+
+  // Attack blend: how much of each attack, borrowed (xa) and the body's own
+  // (xb), at a level that holds however alike the two are, as in the
+  // crossfade. That mix is then what is crossfaded into the body, and the more
+  // of the body is in it the more alike they are (rx).
+  xa = 1; xb = 0; rx = r;
+  blend < 100 ? (
+    p = clamp(blend * 0.01, 0, 1);
+    xa = sin(p * $pi * 0.5); xb = cos(p * $pi * 0.5);
+    nm = 1 / sqrt(1 + 2 * xa * xb * max(0, pol * alike(aL, aR, aN, aOn, bL, bR, bN, bOn + lag, max(1, s0))));
+    xa *= nm; xb *= nm;
+    rs = pol * alike(aL, aR, aN, aOn + s0, bL, bR, bN, bOn + s0 + lag, cw);
+    va = xa * g * sqrt(al_ea); vb = xb * sqrt(al_eb);
+    nm = va * va + vb * vb + 2 * rs * va * vb;
+    rx = nm > 0 ? clamp((rs * va + vb) / sqrt(nm), 0, 1) : 0;
+  );
+  ga = g * pol * xa;
 
   len = min(pre + max(bN - bOn - lag, s0 + xf), MAXLEN);
   pk = 0;
@@ -456,21 +608,25 @@ function make_hybrid(d, a, b)
   // The attack, before the crossfade.
   i = 0;
   loop(min(pre + s0, len),
-    ai = aOn + i - pre;
-    ai < aN ? (dL[i] = g * pol * aL[ai]; dR[i] = g * pol * aR[ai];) : (dL[i] = dR[i] = 0;);
-    pk = max(pk, max(abs(dL[i]), abs(dR[i])));
+    ai = aOn + i - pre; bi = bOn + i - pre + lag;
+    hl = hr = 0;
+    (ai >= 0 && ai < aN) ? (hl = ga * aL[ai]; hr = ga * aR[ai];);
+    (xb > 0 && bi >= 0 && bi < bN) ? (hl += xb * bL[bi]; hr += xb * bR[bi];);
+    dL[i] = hl; dR[i] = hr;
+    pk = max(pk, max(abs(hl), abs(hr)));
     i += 1;
   );
 
-  // The crossfade: power held for however alike the two are (r).
+  // The crossfade: power held for however alike the two are (rx).
   loop(min(xf, len - i),
     t = i - pre;
     ai = aOn + t; bi = bOn + t + lag;
     p = (t - s0 + 0.5) / xf;
     wa = cos(p * $pi * 0.5); wb = sin(p * $pi * 0.5);
-    nm = 1 / sqrt(wa * wa + wb * wb + 2 * r * wa * wb);
-    wa *= g * pol * nm * (ai < aN);
-    wb *= nm * (bi >= 0 && bi < bN);
+    nm = 1 / sqrt(wa * wa + wb * wb + 2 * rx * wa * wb);
+    hasA = ai < aN; hasB = bi >= 0 && bi < bN;
+    wb = nm * (wb + wa * xb) * hasB;
+    wa *= ga * nm * hasA;
     ai = min(ai, aN - 1); bi = clamp(bi, 0, bN - 1);
     dL[i] = wa * aL[ai] + wb * bL[bi];
     dR[i] = wa * aR[ai] + wb * bR[bi];
@@ -493,12 +649,24 @@ function make_hybrid(d, a, b)
   s_on[d] = pre;
   s_pk[d] = max(pk, region_peak(bL, bR, bN, bOn + s0 + xf + lag, bN));
   s_lag[d] = lag; s_pol[d] = pol; s_gain[d] = g;
-  s_att[d] = att; s_xf[d] = xf; s_s0[d] = s0;
+  s_att[d] = att; s_xf[d] = xf; s_s0[d] = s0; s_like[d] = r; s_rx[d] = rx;
   s_len[d] = len;
+);
+
+// Whether anything that shapes the results has changed since they were made.
+function shape_changed()
+(
+  attack_ms != u_att || xfade_ms != u_xf || trim_db != u_trim || match_on != u_match ||
+  align_on != u_align || onset_db != used_onset_db || find_on != u_find || snap_on != u_snap ||
+  blend != u_blend || offset_ms != u_offset || flip_on != u_flip;
 );
 
 function recompute()
 (
+  // First, so a change that arrives while this runs asks for another go.
+  dirty = 0;
+  u_att = attack_ms; u_xf = xfade_ms; u_trim = trim_db; u_match = match_on;
+  u_align = align_on; u_find = find_on; u_snap = snap_on; u_blend = blend; u_offset = offset_ms; u_flip = flip_on;
   calc_splice();
   (onset_stale || onset_db != used_onset_db) ? (
     s_len[0] > 0 ? (find_onset(0); find_attack_end(0);) : (s_on[0] = s_pk[0] = s_tend[0] = 0);
@@ -512,7 +680,6 @@ function recompute()
   ) : (
     s_len[2] = s_len[3] = 0;
   );
-  dirty = 0;
   view_ver += 1;
 );
 
@@ -530,15 +697,55 @@ function start_voice(src, gain, delay) local(v)
 (
   s_len[src] > 0 ? (
     v = next_v; next_v = (next_v + 1) % N_VOICES;
-    v_src[v] = src; v_pos[v] = -delay; v_gain[v] = gain; v_on[v] = 1;
+    v_src[v] = src; v_pos[v] = -delay; v_gain[v] = gain; v_part[v] = 0; v_on[v] = 1;
     last_v = v;
   );
 );
 
-function audition(src)
+// One part of a result by itself: 1 its attack, 2 its body, which starts at
+// the splice so there is no wait to hear it. Parts are for comparing, so what
+// is sounding stops first.
+function start_part(src, part)
 (
-  s_len[src] > 0 ? (ui_trig_src = src; ui_trig += 1;);
+  memset(v_on, 0, N_VOICES);
+  s_len[src] > 0 ? (
+    start_voice(src, 1, 0);
+    v_part[last_v] = part;
+    part == 2 ? (v_pos[last_v] = s_on[src] + s_s0[src]);
+  );
 );
+
+// The next sample of a voice playing one part, into vo_l and vo_r. In the
+// crossfade the body is worked out as make_hybrid did, and the attack is the
+// rest of the result, so the two always add up to it (0017). Only for @sample:
+// its locals are the audio thread's.
+function part_sample(v) local(d, b, i, t, bi, p, wa, wb, bl, br)
+(
+  d = v_src[v]; b = d - 2; i = v_pos[v];
+  t = i - s_on[d] - s_s0[d];
+  bl = br = 0;
+  t >= s_xf[d] ? (
+    bl = s_L[d][i]; br = s_R[d][i];
+  ) : t >= 0 ? (
+    bi = s_on[b] + s_s0[d] + t + s_lag[d];
+    (bi >= 0 && bi < s_len[b]) ? (
+      p = (t + 0.5) / s_xf[d];
+      wa = cos(p * $pi * 0.5); wb = sin(p * $pi * 0.5);
+      wb /= sqrt(wa * wa + wb * wb + 2 * s_rx[d] * wa * wb);
+      bl = wb * s_L[b][bi]; br = wb * s_R[b][bi];
+    );
+  );
+  v_part[v] == 2 ? (vo_l = bl; vo_r = br;) : (
+    vo_l = s_L[d][i] - bl; vo_r = s_R[d][i] - br;
+    t + 1 >= s_xf[d] ? (v_on[v] = 0);
+  );
+);
+
+function audition_part(src, part)
+(
+  s_len[src] > 0 ? (ui_trig_src = src; ui_trig_part = part; ui_trig += 1;);
+);
+function audition(src) ( audition_part(src, 0); );
 
 function print_result() local(src, n, i, bl, br)
 (
@@ -549,6 +756,10 @@ function print_result() local(src, n, i, bl, br)
     export_buffer_to_project(SCRATCH, n, 2, srate, -1, 0);
     begin_change();
     strcpy(#status, result_sel == 0 ? "Printed A with B's attack as a new item." : "Printed B with A's attack as a new item.");
+    s_pk[src] > 1 ? (
+      sprintf(#status, "Printed, but it peaks at %+.1f dB and may clip. Turn Attack trim down.", g2db(s_pk[src]));
+      status_warn = 1;
+    );
   );
 );
 
@@ -947,6 +1158,7 @@ function ui_toggle(id, x, y, w, label, on, help) local(hov, bs, bx, by, res)
 // A slider with its name and value above it. Click or drag on the track to
 // set it, scroll or use the arrow keys to nudge (Shift for finer), double-
 // click to put it back. Returns the value.
+sl_per = 10;                  // steps to a slider's unit: tenths, unless a control says otherwise
 function ui_slider(id, x, y, w, label, fmt, val, lo, hi, def, islog, help)
   local(tx, ty, tw, u, u0, kx, hov, nv, now, k)
 (
@@ -981,9 +1193,9 @@ function ui_slider(id, x, y, w, label, fmt, val, lo, hi, def, islog, help)
     u = clamp(u + k * ((mouse_cap & 8) ? 0.001 : 0.01), 0, 1);
     nv = islog ? lo * (hi / lo) ^ u : lo + u * (hi - lo);
     // Always move at least one step of what is shown.
-    floor(nv * 10 + 0.5) / 10 == val ? (nv = clamp(val + sign(k) * 0.1, lo, hi));
+    floor(nv * sl_per + 0.5) / sl_per == val ? (nv = clamp(val + sign(k) / sl_per, lo, hi));
   );
-  nv = floor(nv * 10 + 0.5) / 10;
+  nv = floor(nv * sl_per + 0.5) / sl_per;
 
   u = clamp(islog ? log(nv / lo) / log(hi / lo) : (nv - lo) / (hi - lo), 0, 1);
   u0 = (lo < 0 && hi > 0) ? -lo / (hi - lo) : 0;
@@ -1050,7 +1262,7 @@ function draw_wave(v, src, x, y, w, h, role) local(base, i, n, mid, amp, t, c, y
     loop(n,
       t = view_t0 + (i + 0.5) * tpp;
       role == 2 ? (c = t < att_s ? TEXT : CONTROL) : (
-        used = (role == prov) ? (t < s0_s + xf_s) : (t >= s0_s);
+        used = (role == prov) ? (blend > 0 && t < s0_s + xf_s) : (blend < 100 || t >= s0_s);
         c = used ? CONTROL : UNUSED;
       );
       col(c);
@@ -1073,10 +1285,10 @@ function draw_wave(v, src, x, y, w, h, role) local(base, i, n, mid, amp, t, c, y
     font_small();
     px = x + (att_s - view_t0) / tpp;
     role == 2 ? (
-      (px - x > 64 * S) ? (col(TEXT); text(result_sel == 0 ? "B attack" : "A attack", x + 6 * S, y + 4 * S, px - x - 8 * S, 16 * S, 4););
+      (px - x > 64 * S) ? (col(TEXT); text(blend > 0 && blend < 100 ? "A + B attack" : (result_sel == 0) == (blend > 0) ? "B attack" : "A attack", x + 6 * S, y + 4 * S, px - x - 8 * S, 16 * S, 4););
       (x + w - px > 64 * S) ? (col(TEXT); text(result_sel == 0 ? "A body" : "B body", px + 6 * S, y + 4 * S, x + w - px - 8 * S, 16 * S, 4););
     ) : (
-      (px - x > 48 * S) ? (col(role == prov ? TEXT : DIM); text(role == prov ? "attack" : "attack (unused)", x + 6 * S, y + 4 * S, px - x - 8 * S, 16 * S, 4););
+      (px - x > 48 * S) ? (ok = role == prov ? blend > 0 : blend < 100; col(ok ? TEXT : DIM); text(ok ? "attack" : "attack (unused)", x + 6 * S, y + 4 * S, px - x - 8 * S, 16 * S, 4););
       (x + w - px > 48 * S) ? (col(role == prov ? DIM : TEXT); text(role == prov ? "body (unused)" : "body", px + 6 * S, y + 4 * S, x + w - px - 8 * S, 16 * S, 4););
     );
 
@@ -1150,7 +1362,7 @@ function draw_source_panel(slot, x, y, w, h) local(cs, playing)
   s_err[slot] ? (
     col(WARN_TEXT); text("Couldn't read this file.", x, y + cs + 6 * S, w, 18 * S, 4);
   ) : s_len[slot] > 0 ? (
-    sprintf(#meta, "%.2f s · %g kHz%s", s_len[slot] / srate, s_fsr[slot] / 1000, s_nch[slot] == 1 ? " · mono" : "");
+    sprintf(#meta, "%.2f s%s · %g kHz%s", s_len[slot] / srate, s_cut[slot] ? " (cut)" : "", s_fsr[slot] / 1000, s_nch[slot] == 1 ? " · mono" : "");
     col(LABEL2); text_fit(#meta, x, y + cs + 6 * S, w, 18 * S);
   ) : (
     col(LABEL2); text("No sample yet", x, y + cs + 6 * S, w, 18 * S, 4);
@@ -1166,14 +1378,19 @@ view_mode = 1;
 ui_zoom = 1;
 
 @slider
-dirty = 1;
+// Output, Result, the theme and the like don't change the results.
+shape_changed() ? (dirty = 1);
 
 @block
 // While the window is closed (or after a project loads) nothing else will
 // load or recompute, so do it here.
 (time_precise() - gfx_seen > 0.5) ? housekeeping();
 
-ui_trig != ui_trig_seen ? (ui_trig_seen = ui_trig; start_voice(ui_trig_src, 1, 0););
+ui_trig != ui_trig_seen ? (
+  ui_trig_seen = ui_trig;
+  // Nothing is played over a part, or a part over anything.
+  (ui_trig_part || v_part[last_v]) ? start_part(ui_trig_src, ui_trig_part) : start_voice(ui_trig_src, 1, 0);
+);
 ui_stop != ui_stop_seen ? (ui_stop_seen = ui_stop; memset(v_on, 0, N_VOICES););
 
 while (midirecv(ofs, m1, m2, m3)) (
@@ -1195,9 +1412,9 @@ loop(N_VOICES,
     vp >= 0 ? (
       vs = v_src[vi];
       vp < s_len[vs] ? (
-        vbl = s_L[vs]; vbr = s_R[vs];
-        out_l += vbl[vp] * v_gain[vi] * outg;
-        out_r += vbr[vp] * v_gain[vi] * outg;
+        v_part[vi] ? part_sample(vi) : (vo_l = s_L[vs][vp]; vo_r = s_R[vs][vp];);
+        out_l += vo_l * v_gain[vi] * outg;
+        out_r += vo_r * v_gain[vi] * outg;
       ) : (v_on[vi] = 0);
     );
     v_pos[vi] = vp + 1;
@@ -1208,6 +1425,7 @@ spl0 = out_l;
 spl1 = out_r;
 play_on = v_on[last_v];
 play_src = v_src[last_v];
+play_part = v_part[last_v];
 play_pos = v_pos[last_v];
 
 @serialize
@@ -1247,14 +1465,14 @@ cols = clamp(floor((gfx_w - 2 * pad + cg) / (170 * S + cg)), 2, 4);
 cw = floor((gfx_w - 2 * pad - (cols - 1) * cg) / cols);
 crow_h = 64 * S;
 ctrl_y = pad + bar_h + 18 * S;
-ctrl_h = ceil(10 / cols) * crow_h - 12 * S;
+ctrl_h = ceil(12 / cols) * crow_h - 12 * S;
 sep_y = ctrl_y + ctrl_h + 10 * S;
 labw = 172 * S;
 wx = pad + labw + 16 * S;
 ww = max(16, floor(gfx_w - wx - pad));
 area_y = sep_y + 16 * S;
-area_h = max(2 * 88 * S + 132 * S + 2 * gap, gfx_h - area_y - pad - 22 * S);
-rowR_h = max(132 * S, floor((area_h - 2 * gap) * 1.3 / 3.3));
+area_h = max(2 * 88 * S + 172 * S + 2 * gap, gfx_h - area_y - pad - 22 * S);
+rowR_h = max(172 * S, floor((area_h - 2 * gap) * 1.3 / 3.3));
 rh = max(88 * S, floor((area_h - 2 * gap - rowR_h) / 2));
 rowA_y = area_y;              rowA_h = rh;
 rowB_y = rowA_y + rh + gap;   rowB_h = rh;
@@ -1336,7 +1554,8 @@ splice_x = wx + (att_s - view_t0) / (view_t1 - view_t0) * ww;
 splice_hot = ui_active == SPLICE_ID ||
              (ui_active == 0 && any_loaded && hit(splice_x - 10 * S, rowA_y, 20 * S, rowR_y + rowR_h - rowA_y));
 ready = s_len[2 + result_sel] > 0;
-playing_r = play_on && play_src == 2 + result_sel;
+sounding_r = play_on && play_src == 2 + result_sel;   // all of it, or a part
+playing_r = sounding_r && !play_part;
 
 // ---- The bar: messages stay until dismissed, with Undo when it applies --------------------------------
 opt_x = gfx_w - pad - 96 * S;
@@ -1379,7 +1598,9 @@ nv != att_shown ? (
   find_on ? (find_on = 0; slider_automate(1024););
 );
 
-nv = ui_slider(2, cell_x(1), cell_y(1), cw, "Crossfade", "%.1f ms", xfade_ms, 0.5, 100, 10, 1,
+(ready && abs(xf_s / srate * 1000 - xfade_ms) >= 0.05) ?
+  sprintf(#xf_fmt, "%%.1f → %.1f ms", xf_s / srate * 1000) : strcpy(#xf_fmt, "%.1f ms");
+nv = ui_slider(2, cell_x(1), cell_y(1), cw, "Crossfade", #xf_fmt, xfade_ms, 0.5, 100, 10, 1,
                "Crossfade: how long the attack takes to blend into the body.");
 nv != xfade_ms ? (xfade_ms = nv; slider_automate(2); dirty = 1;);
 
@@ -1387,32 +1608,47 @@ nv = ui_slider(3, cell_x(2), cell_y(2), cw, "Attack trim", "%+.1f dB", trim_db, 
                "Attack trim: turns the borrowed attack up or down.");
 nv != trim_db ? (trim_db = nv; slider_automate(4); dirty = 1;);
 
-nv = ui_slider(4, cell_x(3), cell_y(3), cw, "Output", "%+.1f dB", out_db, -24, 12, 0, 0,
+nv = ui_slider(16, cell_x(3), cell_y(3), cw, "Attack blend", "%g%%", blend, 0, 100, 100, 0,
+               "Attack blend: 100% is all borrowed attack. Lower keeps more of the sample's own attack.");
+nv != blend ? (blend = nv; slider_automate(16384); dirty = 1;);
+
+nv = ui_slider(4, cell_x(4), cell_y(4), cw, "Output", "%+.1f dB", out_db, -24, 12, 0, 0,
                "Output: the level of what plays here. Printing isn't affected.");
 nv != out_db ? (out_db = nv; slider_automate(256););
 
-nv = ui_slider(5, cell_x(4), cell_y(4), cw, "Hit threshold", "%.0f dB", onset_db, -60, -6, -30, 0,
+nv = ui_slider(5, cell_x(5), cell_y(5), cw, "Hit threshold", "%.0f dB", onset_db, -60, -6, -30, 0,
                "Hit threshold: how near its peak a sample must get before its hit counts as started.");
 nv = floor(nv + 0.5);
 nv != onset_db ? (onset_db = nv; slider_automate(32); dirty = 1;);
 
-nv = ui_toggle(14, cell_x(5), cell_y(5) + 16 * S, cw, "Find attack", find_on,
+nv = ui_toggle(14, cell_x(6), cell_y(6) + 16 * S, cw, "Find attack", find_on,
                "Find attack: measures where the attack sample's attack ends, and splices there. The marks under A and B show where each one's attack ends.");
 nv != find_on ? (find_on = nv; slider_automate(1024); dirty = 1;);
 
-nv = ui_toggle(15, cell_x(6), cell_y(6) + 16 * S, cw, "Snap to zero crossings", snap_on,
-               "Snap to zero crossings: moves the splice up to 5 ms, to where both sounds cross zero together, so the join doesn't click.");
+nv = ui_toggle(15, cell_x(7), cell_y(7) + 16 * S, cw, "Snap to zero crossings", snap_on,
+               "Snap to zero crossings: moves the splice up to 5 ms, to where both sounds are nearest zero, so the join is less likely to click.");
 nv != snap_on ? (snap_on = nv; slider_automate(2048); dirty = 1;);
 
-nv = ui_toggle(6, cell_x(7), cell_y(7) + 16 * S, cw, "Match level", match_on,
+nv = ui_toggle(6, cell_x(8), cell_y(8) + 16 * S, cw, "Match level", match_on,
                "Match level: sets the borrowed attack to the peak of the attack it replaces.");
 nv != match_on ? (match_on = nv; slider_automate(8); dirty = 1;);
 
-nv = ui_toggle(7, cell_x(8), cell_y(8) + 16 * S, cw, "Align phase", align_on,
+nv = ui_toggle(7, cell_x(9), cell_y(9) + 16 * S, cw, "Align phase", align_on,
                "Align phase: shifts the body up to 2.5 ms, or flips it, so the two don't cancel at the splice.");
 nv != align_on ? (align_on = nv; slider_automate(16); dirty = 1;);
 
-vx = cell_x(9); vy = cell_y(9);
+// Offset and, in the same cell, Flip.
+vx = cell_x(10); vy = cell_y(10);
+sl_per = 100;
+nv = ui_slider(17, vx, vy, cw - 60 * S, "Offset", "%+.2f ms", offset_ms, -10, 10, 0, 0,
+               "Offset: moves the attack later (+) or earlier (-) against the body, from where Align phase put it.");
+sl_per = 10;
+nv != offset_ms ? (offset_ms = nv; slider_automate(32768); dirty = 1;);
+ui_button(18, vx + cw - 48 * S, vy + 16 * S, 48 * S, 28 * S, "Flip", flip_on, 1, 0) ? (flip_on = !flip_on; slider_automate(65536); dirty = 1;);
+(hit(vx + cw - 48 * S, vy + 16 * S, 48 * S, 28 * S) || focus_id == 18) ?
+  set_hint("Flip: turns the attack upside down, from however Align phase left it. Keep whichever sounds fuller.");
+
+vx = cell_x(11); vy = cell_y(11);
 font_small(); col(LABEL2); text("View", vx, vy, cw, 16 * S, 4);
 vbw = floor((cw - 12 * S) / 2);
 ui_button(8, vx, vy + 16 * S, vbw, 28 * S, "Attack", view_mode == 1, 1, 0) ? (view_mode = 1);
@@ -1426,6 +1662,12 @@ draw_source_panel(0, pad, rowA_y, labw, rowA_h);
 draw_source_panel(1, pad, rowB_y, labw, rowB_h);
 
 font_label(); col(TEXT); text("Result", pad, rowR_y, labw, 22 * S, 4);
+ready ? (
+  sprintf(#peak, "Peak %+.1f dB", g2db(s_pk[2 + result_sel]));
+  font_small(); col(s_pk[2 + result_sel] > 1 ? WARN_TEXT : LABEL2);
+  text(#peak, pad + 60 * S, rowR_y, labw - 60 * S, 22 * S, 2 | 4);
+  hit(pad, rowR_y, labw, 22 * S) ? set_hint("Peak: the result's loudest point. Above 0 dB it may clip; Attack trim turns the attack down.");
+);
 ui_button(20, pad, rowR_y + 28 * S, labw, 28 * S, "A with B's attack", result_sel == 0, 1, 0) ? (result_sel = 0; slider_automate(64););
 ui_button(21, pad, rowR_y + 64 * S, labw, 28 * S, "B with A's attack", result_sel == 1, 1, 0) ? (result_sel = 1; slider_automate(64););
 bw = floor((labw - 12 * S) / 2);
@@ -1434,6 +1676,16 @@ ui_button(22, pad, rowR_y + 104 * S, bw, 28 * S, playing_r ? "Stop" : "Play", pl
 ui_button(23, pad + bw + 12 * S, rowR_y + 104 * S, labw - bw - 12 * S, 28 * S, "Print", 0, ready, 0) ? print_result();
 (hit(pad + bw + 12 * S, rowR_y + 104 * S, labw - bw - 12 * S, 28 * S) || focus_id == 23) ?
   set_hint("Print: adds the result to the project as a new item.");
+playing_p = sounding_r && play_part == 1;
+ui_button(24, pad, rowR_y + 144 * S, bw, 28 * S, playing_p ? "Stop" : "Attack", playing_p, ready, playing_p ? 2 : 1) ?
+  (playing_p ? (ui_stop += 1) : audition_part(2 + result_sel, 1));
+(hit(pad, rowR_y + 144 * S, bw, 28 * S) || focus_id == 24) ?
+  set_hint("Attack: plays only the result's attack, up to the end of the crossfade.");
+playing_p = sounding_r && play_part == 2;
+ui_button(25, pad + bw + 12 * S, rowR_y + 144 * S, labw - bw - 12 * S, 28 * S, playing_p ? "Stop" : "Body", playing_p, ready, playing_p ? 2 : 1) ?
+  (playing_p ? (ui_stop += 1) : audition_part(2 + result_sel, 2));
+(hit(pad + bw + 12 * S, rowR_y + 144 * S, labw - bw - 12 * S, 28 * S) || focus_id == 25) ?
+  set_hint("Body: plays only the result's body, from the splice.");
 
 draw_wave(0, 0, wx, rowA_y, ww, rowA_h, 0);
 draw_wave(1, 1, wx, rowB_y, ww, rowB_h, 1);
@@ -1473,7 +1725,7 @@ key == 9 ? (
   );
 ) :
 key == 27 ? (focus_id = 0; ui_stop += 1;) :
-key == 32 ? (playing_r ? (ui_stop += 1) : audition(2 + result_sel)) :
+key == 32 ? (sounding_r ? (ui_stop += 1) : audition(2 + result_sel)) :
 key == 49 ? (result_sel = 0; slider_automate(64);) :
 key == 50 ? (result_sel = 1; slider_automate(64);) :
 (key == 97 || key == 65) ? audition(0) :
