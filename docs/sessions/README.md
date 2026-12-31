@@ -15,3 +15,4 @@ looked broken and wasn't.
 | [2026-12-29](2026-12-29.md) | An outside review: peaks inside the crossfade, needless phase shifts, silence after a short attack and files cut too soon, all fixed. The peak is shown. Then Attack blend, and buttons to hear the attack or the body alone, and Offset and Flip. |
 | [2026-12-31](2026-12-31.md) | 1.4 and the automatic checks merged; what is left before 1.4 is released. |
 | [2026-12-31, Ableton](2026-12-31-ableton.md) | On the `ableton` branch: the device brought to 1.4, Attack and Body reaching gen~, and no themes of its own in Live. |
+| [2026-12-31, Ableton kit](2026-12-31-ableton-kit.md) | On the `ableton` branch: the shared kit brought level with the other devices. |
