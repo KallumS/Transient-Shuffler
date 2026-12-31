@@ -32,7 +32,7 @@ Everything is one file, `TransientShuffler.jsfx`, in sections:
 | Section | What it does |
 | --- | --- |
 | `@init` | The memory map, the house colours, and every function: loading (`load_into`, `load_slot`, `replace_slot`, `undo_change`), analysis (`find_onset`, `find_attack_end`, `make_hybrid`, `recompute`), `housekeeping`, voices, `print_result`, and the drawing and controls (`ui_button`, `ui_toggle`, `ui_slider`, `draw_wave`...). |
-| `@slider` | Any parameter change marks the results for recomputing. |
+| `@slider` | A change to a parameter that shapes the results marks them for recomputing (`shape_changed`). |
 | `@block` | MIDI note-ons start voices; Play/Stop from the window arrive here as counters; loading and recomputing happen here while the window is closed (0007). |
 | `@sample` | Eight voices, summed, plus the input if *Pass input audio through* is on. |
 | `@serialize` | The two file paths, the view and the interface size. Never the audio (0005). |
@@ -49,9 +49,11 @@ Each sound is planar stereo of up to `MAXLEN` (800 000) frames; per-sound
 facts are small tables indexed by that number (`s_len`, `s_on` the hit,
 `s_pk`, `s_lag`, `s_pol`, `s_gain`...). `s_tend[0..1]` is where A's and B's
 attacks end (0 if none was found, 0012). `s_att`, `s_xf` and `s_s0` hold each
-result's own splice, crossfade and crossfade start, after finding and
-snapping. `SCRATCH` (2 x `MAXLEN`) is shared by loading and printing. `ATK`
-is `find_attack_end`'s own working space. Everything ends below 8 388 608 words, a JSFX's
+result's own splice, crossfade and crossfade start, after finding, fitting
+and snapping; `s_like` is how alike the two are there, and `s_cut` says a
+file was too long to hold. `SCRATCH` (2 x `MAXLEN`) is shared by loading and printing. `ATK`
+is `find_attack_end`'s own working space, `TAIL` `load_into`'s and `WIN`
+`best_lag`'s. Everything ends below 8 388 608 words, a JSFX's
 memory; a test checks it.
 
 `tests/` runs the plug-in's own code outside REAPER (0008):
@@ -64,7 +66,7 @@ window to PNGs.
 ```sh
 # once: WDL's EEL2 interpreter (github.com/justinfrankel/WDL, WDL/eel2)
 make NO_GFX=1 MAXLOOP=1048576 loose_eel
-# every change: 797 checks, at the real MAXLEN and a small one
+# every change: 1143 checks, at the real MAXLEN and a small one
 python3 tests/run_tests.py path/to/loose_eel
 # after any drawing change: look at it
 python3 tests/render_preview.py path/to/loose_eel out/
@@ -74,6 +76,8 @@ python3 tests/render_preview.py path/to/loose_eel out/
   estimated (bytes x size), so a name cut short in the preview may fit in
   REAPER; everything else is the plug-in's own layout.
 - **When fixing a bug, have a test fail on the old code first.**
+- **GitHub runs the tests** on every pull request and on `main`
+  (`.github/workflows/check.yml`).
 - **Commit and push early.** The container can restart mid-session.
 - reaper.fm is blocked by this environment's network policy. Check JSFX
   calls against real code instead: Saike's (github.com/JoepVanlier/JSFX) and
@@ -115,7 +119,10 @@ python3 tests/render_preview.py path/to/loose_eel out/
   - 256 Output;
   - 512 Pass input through;
   - 1024 Find attack;
-  - 2048 Snap to zero crossings.
+  - 2048 Snap to zero crossings;
+  - 16384 Attack blend;
+  - 32768 Offset;
+  - 65536 Flip.
 
   The variable is still called `onset_db`, though the control is now
   *Hit threshold*.
@@ -128,6 +135,13 @@ python3 tests/render_preview.py path/to/loose_eel out/
   `s_xf` and `s_s0`, which `@gfx` copies back into those globals for
   drawing. Tests check a result against `s_s0[d]` and `s_xf[d]`, never the
   globals.
+- **A new parameter that shapes the results** goes in `shape_changed()` and
+  among the `u_...` copies in `recompute()`, or automating it does nothing.
+- **The order in `make_hybrid` matters** (0015): fit inside the attack
+  sample, line up, then Offset and Flip (0018), snap, measure likeness again, then the gain.
+- **The crossfade's formula is in two places**: `make_hybrid`, and
+  `part_sample`, which plays the attack or the body alone (0017). Change both;
+  a test checks that the parts add up to the result.
 - **The crossfade starts at the attack length** (0012); it isn't centred on
   it.
 - **Replacing or clearing a sample goes through `begin_change()` and
@@ -175,7 +189,9 @@ merged into `main` (pull request #1).
 On 2026-10-25, *Find attack* (0012) and *Snap to zero crossings* (0013)
 were added, and the crossfade now starts at the attack length. All of it is
 on `main` and in the ReaPack index. 1.1 (2026-12-22) has Kalibre's themes and
-fades (0014), and 1.3 (2026-12-28) its twenty themes.
+fades (0014), and 1.3 (2026-12-28) its twenty themes. 1.4 (2026-12-29) fixes what an outside review
+found (0015) and adds *Attack blend* (0016) and the *Attack* and
+*Body* buttons (0017), and *Offset* and *Flip* (0018); `index.xml` gets it once it is on `main`.
 
 **It hasn't been tried in REAPER yet.** These depend on REAPER behaviour the
 tests stub out:

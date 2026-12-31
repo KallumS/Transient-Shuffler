@@ -12,3 +12,5 @@ looked broken and wasn't.
 | [2026-12-15](2026-12-15.md) | The voice count shared its name with the window's `nv` (names ignore case): one voice once the window had drawn, and a frame drawn could let the sound write past its voices. Renamed `N_VOICES`, with a test. |
 | [2026-12-22](2026-12-22.md) | The window in eleven themes, what changes fades, and no bar under a chosen button, brought from Kalibre. |
 | [2026-12-28](2026-12-28.md) | Kalibre's twenty themes: ten new, the earlier ones further apart, Porcelain gone. |
+| [2026-12-29](2026-12-29.md) | An outside review: peaks inside the crossfade, needless phase shifts, silence after a short attack and files cut too soon, all fixed. The peak is shown. Then Attack blend, and buttons to hear the attack or the body alone, and Offset and Flip. |
+| [2026-12-31](2026-12-31.md) | 1.4 and the automatic checks merged; what is left before 1.4 is released. |
