@@ -1,6 +1,6 @@
-# 0014. An Ableton device: the splicing in the window, the playing in gen~
+# 0019. An Ableton device: the splicing in the window, the playing in gen~
 
-Taken 2026-11-10. Stands.
+Taken 2026-11-10. Stands. Was 0014 on this branch until 31 December 2026, when `main`'s own 0014 to 0018 were merged in.
 
 ## Context
 
@@ -24,3 +24,10 @@ The translation is held to the runtime: the tests read the gen~ code back out of
 The user asked for the Ableton versions to look like Ableton, and pointed to the Ableton-inspired scheme the family had tried: Starting Blocks' window themed after Live 8 on 18 September 2026 (commit 2765b0a3), neutral greys with a warm amber accent, replaced the same day by the yellow house scheme. The devices now draw in that scheme (`ableton/kit/palette.js`), with two changes so the family's rules hold: the chrome is #3E3E3E rather than #4A4A4A, because on the lighter grey a secondary word cannot reach 7:1 and still look secondary; and the buttons are light grey with dark ink, because light words on its #5E5E5E buttons reach only 5:1. The greys are neutral, as Live's are, not blue-shifted as the house scheme's.
 
 The window is the script's own and is not edited for Live. `Palette.tone` translates as it draws: the house scheme's colours one for one (each chosen so the pairs the script was checked for stay 7:1 and 3:1), its yellow and the shades made of it to the amber, any other grey made neutral at the same brightness (so a palette of its own keeps every contrast), and every other colour left as it is. The REAPER version keeps the house scheme. `kit/test/palette_suite.js` holds all of it, and was checked by breaking each rule.
+
+## 31 December 2026: version 1.4
+
+`main`'s 1.4 is merged in. Two things in it needed the device to follow:
+
+- **Attack and Body** tell `@block` which part to play in `ui_trig_part`, so that goes to gen~ too. `ui_trig`, which starts the sound, is now sent after what it is to play, not before.
+- **Themes and fades** stay out of Live. The fades need images a `[v8ui]` doesn't have, and the colours are Live's. `ableton/look.js` sets `kt_host`, the plug-in's own switch for a host that does both itself, as Kalibre does; Options then has neither.
