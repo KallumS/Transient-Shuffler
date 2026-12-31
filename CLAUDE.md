@@ -191,7 +191,7 @@ were added, and the crossfade now starts at the attack length. All of it is
 on `main` and in the ReaPack index. 1.1 (2026-12-22) has Kalibre's themes and
 fades (0014), and 1.3 (2026-12-28) its twenty themes. 1.4 (2026-12-29) fixes what an outside review
 found (0015) and adds *Attack blend* (0016) and the *Attack* and
-*Body* buttons (0017), and *Offset* and *Flip* (0018); `index.xml` gets it once it is on `main`.
+*Body* buttons (0017), and *Offset* and *Flip* (0018); it went into the ReaPack index on 2026-12-31.
 
 **It hasn't been tried in REAPER yet.** These depend on REAPER behaviour the
 tests stub out:
