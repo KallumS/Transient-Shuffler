@@ -37,6 +37,11 @@
         <changelog><![CDATA[Twenty themes to choose from now: Porcelain is gone. Whichever other theme you use stays as it is.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/bbac72b7249e3f758ab84ed8a9d3341a102a98d0/TransientShuffler.jsfx</source>
       </version>
+      <version name="1.4" author="kallums" time="2026-12-31T12:09:59Z">
+        <changelog><![CDATA[New: Attack blend mixes the borrowed attack with the sample's own. Offset and Flip line the two up by ear. Attack and Body play one part of the result alone. The result's peak is shown beside it, and Print warns when it may clip.
+Fixed: a peak inside the crossfade no longer turns the attack up too far; the body is only shifted when that helps; an attack sample shorter than the attack length no longer leaves a silence; a file too long to hold says so. A saved project may sound a little different at the splice.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Transient-Shuffler/ee49492d319ea79d6f57e872dd5f9eb4c43bb49f/TransientShuffler.jsfx</source>
+      </version>
       <metadata>
         <description><![CDATA[{\pard Transient Shuffler\par
 Gives one sample the attack of another. Drop two samples on it: the result keeps A's body (its sustain and tail) and takes B's attack, or the other way round.\par
