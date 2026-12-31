@@ -9,8 +9,9 @@
     "main": "TransientShuffler.jsfx",
     "audio": true,
     "fromWindow": [
-      "ui_trig",
       "ui_trig_src",
+      "ui_trig_part",
+      "ui_trig",
       "ui_stop"
     ],
     "drops": true
@@ -25,12 +26,14 @@
     "kit/gfx.js",
     "kit/live.js",
     "actions.js",
-    "kit/jsfx_device.js"
+    "kit/jsfx_device.js",
+    "look.js"
   ],
   "memory": "buffer",
   "from_window": [
-    "ui_trig",
     "ui_trig_src",
+    "ui_trig_part",
+    "ui_trig",
     "ui_stop"
   ],
   "drops": [

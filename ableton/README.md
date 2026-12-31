@@ -24,6 +24,7 @@ the add-on): the device runs on Max 9's JavaScript engine (`[v8ui]`).
 | --- | --- |
 | **Sample A, Sample B** | Drop a sound on each. A buffer~ reads it (any format Live reads), the plug-in finds the attacks and builds both results, as it does when a file is dropped on its window in REAPER. |
 | **Show Window** | Opens Transient Shuffler's own window: the waveforms, the attack line, the result and every control. Its Play buttons play through the device. |
+| **Attack**, **Body** | In the window: play one part of the result alone. |
 | The device | Play it from the track's MIDI: **MIDI notes play** chooses the result, A or B, as in REAPER. |
 
 The controls and the two sounds' paths are saved with the Live set; the sounds are read again from those paths when the set opens.
@@ -38,6 +39,7 @@ ableton/device.json` writes the `.amxd`, the `.maxpat` and the script bundle
 
 ## Limits
 
+- **Theme and Fades are not in its Options menu**: its colours are Live's.
 - **It has not been opened in Live yet.** It is tested in Node against a stand-in for Max and the Live Object Model; nothing has run in Max. If the `.amxd` will not open, open `TransientShuffler.maxpat` in Max and save it as a device.
 - **gen~ has not compiled this code yet.** The tests run the very text in the device as JavaScript and match Middaw's runtime to within 10⁻⁷, but only Max can say gen~ accepts it. If it does not, the Max window names the line; `ableton/kit/jsfx2gen.js` is where to fix it.
 - The window's controls are not Live parameters, so they cannot be automated or mapped; they are saved with the set.

@@ -21,6 +21,9 @@ import run_tests  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
 FONT_B = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+if sys.platform == "darwin":
+    FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
+    FONT_B = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 
 STUBS = r"""
 function gfx_set(r, g, b, a) ( printf("C\t%f\t%f\t%f\t%f\n", r, g, b, a); );
@@ -34,9 +37,12 @@ function gfx_setfont(i, f, s, fl) ( cur_font_sz = s; printf("F\t%f\t%d\n", s, fl
 function gfx_getfont(s) ( strcpy(s, "Arial"); );
 function gfx_getchar() ( 0; );
 function gfx_getdropfile(i, s) ( 0; );
+function gfx_setimgdim(i, w, h) ( i; );
+function gfx_blit(i, s, a) ( i; );
 function gfx_showmenu(s) ( 0; );
 function gfx_setcursor(i, n) ( 0; );
 function export_buffer_to_project(b, n, c, s, t, f) ( 0; );
+function sliderchange(m) ( m; );
 function slider_automate(m) ( 0; );
 function midisend(a, b, c, d) ( 0; );
 function midirecv_stub() ( 0; );
@@ -66,7 +72,7 @@ function synth(src, n, on, f0, decay, click, seed) local(bl, br, i, t, ph, x)
 function frame(name) ( printf("BEGIN\t%s\t%d\t%d\n", name, gfx_w, gfx_h); sec_gfx(); printf("END\n"); );
 
 gfx_ext_retina = 2; gfx_w = 1640; gfx_h = 1408; mouse_x = mouse_y = -1;
-attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; onset_db = -30;
+blend = 100; attack_ms = 30; xfade_ms = 10; trim_db = 0; match_on = 1; align_on = 1; onset_db = -30;
 result_sel = 0; midi_plays = 0; out_db = 0; thru_on = 1; view_mode = 1; ui_zoom = 1; find_on = 1; snap_on = 0;
 
 frame("empty");
@@ -106,6 +112,20 @@ frame("small");
 gfx_ext_retina = 2; gfx_w = 1640; gfx_h = 1408; find_on = 0; snap_on = 1; attack_ms = 31.3; xfade_ms = 2; dirty = 1;
 frame("snap");
 find_on = 1; snap_on = 0; attack_ms = 30; xfade_ms = 10; dirty = 1;
+
+// Too loud, and an attack sample shorter than the attack length (and cut).
+trim_db = 12; dirty = 1;
+frame("loud");
+trim_db = 0; find_on = 0; s_len[1] = 700 + 480; s_cut[0] = 1; onset_stale = 1; dirty = 1;
+frame("short");
+find_on = 1; s_cut[0] = 0; synth(1, 30000, 700, 90, 0.08, 0.9, 1); onset_stale = 1; dirty = 1;
+
+// Half borrowed, half its own.
+blend = 60; dirty = 1;
+frame("blend");
+blend = 100; offset_ms = -1.25; flip_on = 1; dirty = 1;
+frame("offset");
+offset_ms = flip_on = 0; dirty = 1;
 
 // 200% interface size in a window big enough for it.
 ui_zoom = 2; gfx_w = 1640; gfx_h = 1408; dirty = 1;

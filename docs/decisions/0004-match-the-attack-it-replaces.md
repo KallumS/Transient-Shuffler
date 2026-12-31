@@ -1,7 +1,7 @@
 # 0004 - Match level means the attack it replaces
 
 - **Date:** 2026-10-15
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0015](0015-the-splice-as-it-is-heard.md): the peaks count the crossfade too, up to +24 dB
 
 ## Context
 

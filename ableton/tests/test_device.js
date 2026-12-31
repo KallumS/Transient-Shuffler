@@ -87,3 +87,65 @@ test('a saved set reads its sounds again', () => {
   assert.ok(e.out.some((a) => a[0] === 4 && a[1] === 'A' && a[3] === 'Soft.wav'), 'Soft.wav is read again');
   assert.ok(e.out.some((a) => a[0] === 4 && a[1] === 'B' && a[3] === 'Click.wav'), 'Click.wav is read again');
 });
+
+// The runtime with the same two sounds, as REAPER would have them.
+function runtime() {
+  const fx = new J.JSFX(fs.readFileSync(JSFX, 'utf8'), { sampleRate: SR });
+  const files = { 'Soft.wav': SOFT, 'Click.wav': CLICK };
+  fx.openFile = (name) => { const s = files[name]; const n = s.chans[0].length, out = new Float64Array(n * 2);
+    for (let i = 0; i < n; i++) { out[i * 2] = s.chans[0][i]; out[i * 2 + 1] = s.chans[1][i]; } return { samples: out, channels: 2, rate: SR }; };
+  fx.init(SR);
+  fx.setStr(fx.named('#patha'), 'Soft.wav'); fx.setStr(fx.named('#pathb'), 'Click.wav'); fx.setVar('need_load', 1);
+  fx.runSection('block');
+  return fx;
+}
+
+test('Attack and Body, pressed in the window, play in gen~ as in the runtime, and add up to the result', () => {
+  const heard = [0, 1, 2].map((part) => {
+    const d = loadedDevice();
+    d.out.length = 0;
+    // what the window's buttons do (audition_part)
+    d.ctx.fx.setVar('ui_trig_src', 2); d.ctx.fx.setVar('ui_trig_part', part); d.ctx.fx.setVar('ui_trig', d.ctx.fx.getVar('ui_trig') + 1);
+    d.run(100);
+    const sent = d.out.filter((a) => a[0] === 3 && /^w_/.test(a[1])).map((a) => [a[1], a[2]]);
+    if (part) assert.ok(sent.some((m) => m[0] === 'w_ui_trig_part' && m[1] === part), 'which part is sent to gen~');
+    assert.strictEqual(sent[sent.length - 1][0], 'w_ui_trig', 'the press is sent after what it plays');
+    const g = genexpr.load(code, { sampleRate: SR, mq: new Float64Array(1024), buffers: { M: Float64Array.from(d.buffers['mem-1']) } });
+    const fx = runtime();
+    sent.forEach((m) => g.set(m[0], m[1]));
+    fx.setVar('ui_trig_src', 2); fx.setVar('ui_trig_part', part); fx.setVar('ui_trig', fx.getVar('ui_trig') + 1);
+    const outs = [new Float32Array(32), new Float32Array(32)], ins = [new Float32Array(32), new Float32Array(32)];
+    const got = [];
+    let worst = 0;
+    for (let b = 0; b < SR / 2; b += 32) {
+      fx.process(32, ins, outs, []);
+      for (let i = 0; i < 32; i++) { const y = g.step(0, 0); got.push(y[0]); worst = Math.max(worst, Math.abs(y[0] - outs[0][i]), Math.abs(y[1] - outs[1][i])); }
+    }
+    assert.ok(worst < 1e-6, 'part ' + part + ': worst ' + worst);
+    assert.ok(got.some((v) => Math.abs(v) > 0.01), 'part ' + part + ' sounded');
+    const fxv = d.ctx.fx, start = fxv.rd(fxv.getVar('s_on') + 2) + fxv.rd(fxv.getVar('s_s0') + 2);
+    return { got, start };
+  });
+  // Body starts at the crossfade, so it is that much earlier in time.
+  const [whole, attack, body] = heard, at = whole.start;
+  let worst = 0;
+  for (let i = 0; i < 12000; i++) worst = Math.max(worst, Math.abs(whole.got[i] - attack.got[i] - (i >= at ? body.got[i - at] : 0)));
+  assert.ok(worst < 1e-5, 'attack and body add up to the result: worst ' + worst);
+});
+
+test("the window keeps to Live's colours: no Theme or Fades in its menu, and nothing it draws is missing here", () => {
+  const said = [], log = console.log, err = console.error;
+  console.log = (...a) => said.push(a.join(' ')); console.error = console.log;
+  let d;
+  try { d = loadedDevice(); d.paint(); d.ctx.onclick(300, 300, 1, 0, 0, 0, 0, 0); d.paint(); d.ctx.ondrag(300, 300, 0); d.paint(); }
+  finally { console.log = log; console.error = err; }
+  assert.strictEqual(d.ctx.fx.getVar('kt_host'), 1);
+  assert.deepStrictEqual(said.filter((s) => /JSFX: no/.test(s)), []);
+  let menu = null;
+  for (let y = 5; y < 60 && !menu; y += 6) for (let x = 600; x < 820 && !menu; x += 12) {
+    d.ctx.onclick(x, y, 1, 0, 0, 0, 0, 0); d.paint(); d.ctx.ondrag(x, y, 0); d.paint();
+    if (d.ctx.D.menu) menu = d.ctx.D.menu.items.map((i) => i.label).join('|');
+  }
+  assert.ok(menu, 'Options opened');
+  assert.ok(!/Theme|Fades/.test(menu), menu);
+});

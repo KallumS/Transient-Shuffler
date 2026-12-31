@@ -6,8 +6,9 @@
  * plug-in reads it through file_open as before (fx.openFile), finds the
  * attacks and builds the two results. gen~ plays them: its memory is a
  * buffer~ (Buffer M), and the sounds and their tables are copied there
- * whenever they change. The window's Play buttons reach gen~'s @block through
- * ui_trig, ui_trig_src and ui_stop (fromWindow in device.json). */
+ * whenever they change. The window's Play buttons, and Attack and Body, reach
+ * gen~'s @block through ui_trig_src, ui_trig_part, ui_trig and ui_stop
+ * (fromWindow in device.json: ui_trig after what it is to play). */
 var TS = { names: {}, cache: {}, pending: {}, mem: null, sig: '', n: 0, ready: false };
 var TS_PATH = { A: '#patha', B: '#pathb' };
 
