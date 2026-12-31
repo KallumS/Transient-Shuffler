@@ -76,6 +76,8 @@ python3 tests/render_preview.py path/to/loose_eel out/
   estimated (bytes x size), so a name cut short in the preview may fit in
   REAPER; everything else is the plug-in's own layout.
 - **When fixing a bug, have a test fail on the old code first.**
+- **GitHub runs the tests** on every pull request and on `main`
+  (`.github/workflows/check.yml`).
 - **Commit and push early.** The container can restart mid-session.
 - reaper.fm is blocked by this environment's network policy. Check JSFX
   calls against real code instead: Saike's (github.com/JoepVanlier/JSFX) and
